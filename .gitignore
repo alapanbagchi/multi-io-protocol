@@ -1,0 +1,13 @@
+/target
+Cargo.lock
+**/*.rs.bk
+*.pdb
+*.lib
+*.exp
+*.dll
+*.exe
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+

@@ -1,0 +1,15 @@
+[package]
+name = "mio-core"
+description = "Core session, seat, lease, arbitration, dead-man release, and policy engine for MIO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mio-proto.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true

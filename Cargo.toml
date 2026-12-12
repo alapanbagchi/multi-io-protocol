@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/mio-proto",
+    "crates/mio-core",
 ]
 
 [workspace.package]
@@ -23,6 +24,7 @@ unimplemented = "warn"
 [workspace.dependencies]
 # Internal workspace crates
 mio-proto = { path = "crates/mio-proto" }
+mio-core = { path = "crates/mio-core" }
 
 # Async & networking
 tokio = { version = "1.43", features = ["full"] }

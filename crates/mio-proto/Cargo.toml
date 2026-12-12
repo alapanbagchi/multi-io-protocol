@@ -1,0 +1,15 @@
+[package]
+name = "mio-proto"
+description = "Wire protocol types, binary codec, and USB HID keymaps for MIO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

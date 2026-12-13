@@ -1,0 +1,20 @@
+[package]
+name = "mio-overlay"
+description = "Capture-excluded multi-cursor and annotation overlay engine for Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Foundation_Numerics"] }
+windows-core.workspace = true

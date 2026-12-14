@@ -1,0 +1,23 @@
+[package]
+name = "mio-backend-win"
+description = "Windows 10/11 zero-invasion tiered input delivery and Raw Input watcher backend for MIO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mio-proto.workspace = true
+mio-core.workspace = true
+mio-bridge-cdp.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+png.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_UI_Controls", "Win32_Storage_Xps"] }
+windows-core.workspace = true

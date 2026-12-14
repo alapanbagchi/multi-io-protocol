@@ -5,6 +5,7 @@ members = [
     "crates/mio-core",
     "crates/mio-overlay",
     "crates/mio-bridge-cdp",
+    "crates/mio-backend-win",
 ]
 
 [workspace.package]
@@ -29,6 +30,7 @@ mio-proto = { path = "crates/mio-proto" }
 mio-core = { path = "crates/mio-core" }
 mio-overlay = { path = "crates/mio-overlay" }
 mio-bridge-cdp = { path = "crates/mio-bridge-cdp" }
+mio-backend-win = { path = "crates/mio-backend-win" }
 
 # Async & networking
 tokio = { version = "1.43", features = ["full"] }

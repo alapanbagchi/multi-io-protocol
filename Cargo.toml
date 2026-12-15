@@ -7,6 +7,7 @@ members = [
     "crates/mio-bridge-cdp",
     "crates/mio-backend-win",
     "crates/mio-client",
+    "crates/mio-daemon",
 ]
 
 [workspace.package]

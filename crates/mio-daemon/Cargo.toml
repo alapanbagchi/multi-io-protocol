@@ -1,0 +1,33 @@
+[package]
+name = "mio-daemon"
+description = "Native Windows Multi-IO protocol daemon executable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mio-proto.workspace = true
+mio-core.workspace = true
+mio-overlay.workspace = true
+mio-backend-win.workspace = true
+mio-bridge-cdp.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap = { workspace = true, features = ["env"] }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-core.workspace = true
+
+[dev-dependencies]
+mio-client.workspace = true

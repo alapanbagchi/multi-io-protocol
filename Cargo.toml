@@ -10,6 +10,7 @@ members = [
     "crates/mio-daemon",
     "crates/mio-cabi",
     "crates/mio-cli",
+    "crates/mio-mcp",
 ]
 
 [workspace.package]

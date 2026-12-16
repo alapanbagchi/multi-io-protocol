@@ -1,0 +1,19 @@
+[package]
+name = "mio-cli"
+description = "Diagnostic CLI, overlay demo, and latency profiler for mio-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mio-proto.workspace = true
+mio-client.workspace = true
+mio-bridge-cdp.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true

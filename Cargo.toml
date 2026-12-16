@@ -8,6 +8,7 @@ members = [
     "crates/mio-backend-win",
     "crates/mio-client",
     "crates/mio-daemon",
+    "crates/mio-cabi",
 ]
 
 [workspace.package]

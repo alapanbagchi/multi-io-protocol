@@ -5,6 +5,11 @@ use mio_client::{ClientConfig, ClientError, MioClient};
 use mio_proto::{ProtoError, DEFAULT_WINDOWS_PIPE};
 use serde_json::{json, Value};
 
+/// Default heartbeat interval for synchronous MCP LLM sessions (5 minutes,
+/// yielding a 15-minute idle grace while OS pipe-close still triggers instant
+/// Dead-Man Release on crash or exit).
+pub const DEFAULT_MCP_HEARTBEAT_MS: u32 = 300_000;
+
 /// Configuration for the MIO MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpConfig {
@@ -14,6 +19,8 @@ pub struct McpConfig {
     pub client_name: String,
     /// Optional authentication token sent in the MIO `Hello` handshake.
     pub auth_token: String,
+    /// Heartbeat interval in milliseconds negotiated in `Hello`.
+    pub heartbeat_ms: u32,
 }
 
 impl Default for McpConfig {
@@ -22,6 +29,7 @@ impl Default for McpConfig {
             endpoint: DEFAULT_WINDOWS_PIPE.to_owned(),
             client_name: "mio-mcp".to_owned(),
             auth_token: String::new(),
+            heartbeat_ms: DEFAULT_MCP_HEARTBEAT_MS,
         }
     }
 }
@@ -75,6 +83,7 @@ pub(crate) fn connect_client(config: &McpConfig) -> Result<MioClient> {
     let client_config = ClientConfig {
         endpoint: config.endpoint.clone(),
         client_name: config.client_name.clone(),
+        heartbeat_ms: config.heartbeat_ms,
         auth_token: config.auth_token.clone().into_bytes(),
         ..ClientConfig::default()
     };

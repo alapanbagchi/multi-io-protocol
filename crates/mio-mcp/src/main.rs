@@ -4,6 +4,7 @@
 use std::io::{self, BufReader, BufWriter};
 
 use clap::Parser;
+use mio_mcp::transport::DEFAULT_MCP_HEARTBEAT_MS;
 use mio_mcp::{run_stdio, McpConfig, McpServer};
 use mio_proto::DEFAULT_WINDOWS_PIPE;
 
@@ -19,6 +20,9 @@ struct Args {
     /// Optional authentication token sent in the MIO Hello handshake.
     #[arg(long, env = "MIO_AUTH_TOKEN", default_value = "")]
     auth_token: String,
+    /// Heartbeat interval in milliseconds negotiated in Hello (3x idle timeout).
+    #[arg(long, default_value_t = DEFAULT_MCP_HEARTBEAT_MS)]
+    heartbeat_ms: u32,
     /// Tracing log level (or RUST_LOG filter).
     #[arg(long, default_value = "info")]
     log_level: String,
@@ -37,6 +41,7 @@ fn main() -> anyhow::Result<()> {
         endpoint: args.endpoint,
         client_name: args.client_name,
         auth_token: args.auth_token,
+        heartbeat_ms: args.heartbeat_ms,
     });
     let stdin = io::stdin();
     let stdout = io::stdout();

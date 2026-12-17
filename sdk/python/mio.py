@@ -19,7 +19,7 @@ class MioClient:
     """Connected MIO client session supporting one or more virtual seats."""
 
     def __init__(self, endpoint: str = DEFAULT_ENDPOINT, client_name: str = "mio-python",
-                 requested_caps: int = 0x1FF, heartbeat_ms: int = 2000,
+                 requested_caps: int = 0x1FF, heartbeat_ms: int = 60_000,
                  dll_path: str | None = None, auth_token: str | bytes | None = None) -> None:
         self._lib = load_mio_library(dll_path)
         self.endpoint, self.client_name = endpoint, client_name

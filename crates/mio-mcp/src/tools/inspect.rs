@@ -166,6 +166,13 @@ fn event_json(message: &Message) -> Value {
             "workspace_id": changed.workspace_id,
             "regions": changed.regions.iter().map(region_json).collect::<Vec<_>>()
         }),
+        Message::Error(err) => json!({
+            "type": "error",
+            "error_code": err.error_code.as_u16(),
+            "error_name": labels::status_name(err.error_code.as_u16()),
+            "seat_id": err.seat_id,
+            "message": err.message
+        }),
         other => json!({ "type": "message", "opcode": other.opcode() }),
     }
 }

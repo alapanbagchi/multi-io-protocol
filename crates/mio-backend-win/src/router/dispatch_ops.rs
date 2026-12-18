@@ -9,7 +9,7 @@ use crate::monitors::region_to_physical;
 use crate::tier_cdp::{key_event_params, mouse_moved, mouse_wheel_event, CdpAction};
 use crate::tier_serialized::SendAction;
 use crate::tier_synthetic::{post_key_to_hwnd, post_mouse_move_to_hwnd, post_mouse_wheel_to_hwnd};
-use crate::windows::{resolve_input_child, window_from_physical_point};
+use crate::windows::{resolve_input_child_cached, window_from_physical_point};
 
 use super::WindowsBackend;
 
@@ -66,7 +66,7 @@ impl WindowsBackend {
             merge_tier(&mut frame.applied, DeliveryTier::SemanticDirect);
         } else if let Some((px, py)) = frame.physical() {
             if let Some(root) = frame.bound_hwnd {
-                let child = resolve_input_child(root, Some((px, py)));
+                let (child, _) = resolve_input_child_cached(root, Some((px, py)));
                 let mask = self.synthetic.bound_button_mask(frame.seat_id);
                 post_mouse_move_to_hwnd(child, px, py, mask)?;
             } else {
@@ -92,11 +92,11 @@ impl WindowsBackend {
             let (px, py) = frame
                 .physical()
                 .ok_or_else(|| unsupported("scroll requires a target region"))?;
-            let child = resolve_input_child(root, Some((px, py)));
+            let (child, _) = resolve_input_child_cached(root, Some((px, py)));
             post_mouse_wheel_to_hwnd(child, px, py, dx, dy, unit)?;
             merge_tier(&mut frame.applied, DeliveryTier::SyntheticPointer);
         } else if let Some((hwnd, px, py)) = frame.window_and_point() {
-            let child = resolve_input_child(hwnd, Some((px, py)));
+            let (child, _) = resolve_input_child_cached(hwnd, Some((px, py)));
             post_mouse_wheel_to_hwnd(child, px, py, dx, dy, unit)?;
             merge_tier(&mut frame.applied, DeliveryTier::SyntheticPointer);
         } else if frame.allow_serialized {
@@ -127,7 +127,7 @@ impl WindowsBackend {
                 BackendError::Unsupported(format!("unmapped HID usage {usage:#x}"))
             })?;
             if let Some(hwnd) = frame.keyboard_hwnd(self) {
-                let child = resolve_input_child(hwnd, frame.physical());
+                let (child, _) = resolve_input_child_cached(hwnd, frame.physical());
                 post_key_to_hwnd(child, usage, mapping, state, modifiers)?;
                 merge_tier(&mut frame.applied, DeliveryTier::SyntheticPointer);
             } else if frame.allow_serialized {

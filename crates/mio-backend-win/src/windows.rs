@@ -14,11 +14,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 mod child;
+mod child_cache;
 
 use crate::policy_probe::{probe_hwnd_security, security_blocked};
 use crate::raii::{hwnd_to_u64, OwnedHandle};
 
 pub(crate) use child::{is_edit_class, resolve_input_child, screen_to_client};
+pub(crate) use child_cache::resolve_input_child_cached;
 
 /// Enumerates visible top-level windows with non-empty bounds.
 #[must_use]

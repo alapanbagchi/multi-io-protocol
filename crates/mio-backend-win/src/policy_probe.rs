@@ -2,6 +2,8 @@
 
 #![cfg(windows)]
 
+use std::sync::OnceLock;
+
 use mio_core::TargetSecurityInfo;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -21,8 +23,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_POPUP,
 };
 
+use crate::policy_cache::{pid_security, PidSecurity};
 use crate::raii::OwnedHandle;
-use crate::windows::{process_name_for_handle, process_name_for_pid, window_pid, window_title};
+use crate::windows::{process_name_for_handle, window_pid, window_title};
 
 /// Returns whether security metadata requires policy blocking.
 #[must_use]
@@ -43,12 +46,10 @@ pub fn probe_hwnd_security(hwnd: HWND) -> TargetSecurityInfo {
         return info;
     };
 
-    let process_handle = open_process_for_probe(pid);
-    if let Some(handle) = process_handle.as_ref() {
-        info.process_name = process_name_for_handle(handle.raw()).unwrap_or_default();
-        info.is_protected_process = is_protected_process(handle.raw());
-        info.is_elevated_uipi = is_elevated_above_current(handle.raw());
-    }
+    let security = pid_security(pid);
+    info.process_name = security.process_name;
+    info.is_protected_process = security.is_protected;
+    info.is_elevated_uipi = security.is_elevated;
     info.app_id = info.process_name.clone();
     info
 }
@@ -56,16 +57,29 @@ pub fn probe_hwnd_security(hwnd: HWND) -> TargetSecurityInfo {
 /// Probes a process identifier when no window handle is bound yet.
 #[must_use]
 pub(crate) fn probe_pid_security(pid: u32) -> TargetSecurityInfo {
+    let security = pid_security(pid);
     let mut info = TargetSecurityInfo {
-        process_name: process_name_for_pid(pid).unwrap_or_default(),
+        process_name: security.process_name,
+        is_protected_process: security.is_protected,
+        is_elevated_uipi: security.is_elevated,
         ..Default::default()
     };
     info.app_id = info.process_name.clone();
-    if let Some(handle) = open_process_for_probe(pid) {
-        info.is_protected_process = is_protected_process(handle.raw());
-        info.is_elevated_uipi = is_elevated_above_current(handle.raw());
-    }
     info
+}
+
+/// Queries uncached security metadata for a single process identifier.
+#[must_use]
+pub(crate) fn query_pid_security(pid: u32) -> PidSecurity {
+    let Some(handle) = open_process_for_probe(pid) else {
+        return PidSecurity::default();
+    };
+    let raw = handle.raw();
+    PidSecurity {
+        is_protected: is_protected_process(raw),
+        is_elevated: is_elevated_above_current(raw),
+        process_name: process_name_for_handle(raw).unwrap_or_default(),
+    }
 }
 
 fn open_process_for_probe(pid: u32) -> Option<OwnedHandle> {
@@ -86,10 +100,13 @@ fn is_elevated_above_current(process: windows::Win32::Foundation::HANDLE) -> boo
 }
 
 fn current_integrity_level() -> Option<u32> {
-    // SAFETY: GetCurrentProcess returns a pseudo-handle valid for token queries
-    // and must not be closed.
-    let pseudo = unsafe { GetCurrentProcess() };
-    process_integrity_level(pseudo)
+    static CURRENT: OnceLock<Option<u32>> = OnceLock::new();
+    *CURRENT.get_or_init(|| {
+        // SAFETY: GetCurrentProcess returns a pseudo-handle valid for token
+        // queries and must not be closed.
+        let pseudo = unsafe { GetCurrentProcess() };
+        process_integrity_level(pseudo)
+    })
 }
 
 fn process_integrity_level(process: windows::Win32::Foundation::HANDLE) -> Option<u32> {
@@ -146,7 +163,10 @@ fn is_protected_process(process: windows::Win32::Foundation::HANDLE) -> bool {
     ok.is_ok() && info.ProtectionLevel != PROTECTION_LEVEL_NONE
 }
 
-fn is_fullscreen_exclusive(hwnd: HWND) -> bool {
+/// Returns whether `hwnd` is a visible foreground window covering its monitor
+/// without standard caption chrome.
+#[must_use]
+pub(crate) fn is_fullscreen_exclusive(hwnd: HWND) -> bool {
     // SAFETY: GetForegroundWindow has no preconditions.
     let foreground = unsafe { GetForegroundWindow() };
     if foreground != hwnd {

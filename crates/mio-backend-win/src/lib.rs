@@ -20,6 +20,8 @@ mod capture;
 #[cfg(windows)]
 mod monitors;
 #[cfg(windows)]
+mod policy_cache;
+#[cfg(windows)]
 mod policy_probe;
 #[cfg(windows)]
 mod raii;

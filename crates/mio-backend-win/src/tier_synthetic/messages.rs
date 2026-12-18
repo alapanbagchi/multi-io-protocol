@@ -18,7 +18,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::hid_map::{hid_usage_to_char, WinKeyMapping};
-use crate::windows::is_edit_class;
 
 const SHIFT_MASK: u16 = HID_MOD_LSHIFT | HID_MOD_RSHIFT;
 const CTRL_MASK: u16 = HID_MOD_LCTRL | HID_MOD_RCTRL;
@@ -38,12 +37,13 @@ pub(crate) fn post_text_to_hwnd(hwnd: HWND, text: &str) -> Result<(), BackendErr
 }
 
 /// Commits text to a target control, replacing Edit content when requested.
-pub(crate) fn post_text_commit_to_hwnd(
+pub(crate) fn post_text_commit_with_hint(
     hwnd: HWND,
+    is_edit: bool,
     text: &str,
     mode: TextCommitMode,
 ) -> Result<(), BackendError> {
-    if matches!(mode, TextCommitMode::ReplaceValue) && is_edit_class(hwnd) {
+    if matches!(mode, TextCommitMode::ReplaceValue) && is_edit {
         return replace_edit_text(hwnd, text);
     }
     post_text_to_hwnd(hwnd, text)

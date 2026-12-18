@@ -5,12 +5,12 @@ use std::time::Instant;
 use mio_core::{BackendError, DispatchContext, DispatchOutcome};
 use mio_proto::{DeliveryTier, InputOp, KeyState};
 
-use crate::policy_probe::{probe_hwnd_security, security_blocked};
+use crate::policy_cache::is_hwnd_security_blocked_fast;
 use crate::raii::{hwnd_to_u64, u64_to_hwnd};
 use crate::tier_cdp::{mouse_button_event, touch_event, CdpAction};
 use crate::tier_serialized::SendAction;
-use crate::tier_synthetic::{post_mouse_button_to_hwnd, post_text_commit_to_hwnd};
-use crate::windows::{find_window_for_pid, is_edit_class, resolve_input_child};
+use crate::tier_synthetic::{post_mouse_button_to_hwnd, post_text_commit_with_hint};
+use crate::windows::{find_window_for_pid, resolve_input_child_cached};
 
 use super::dispatch_ops::{blocked_outcome, logical_size, merge_tier, unsupported, FrameState};
 use super::WindowsBackend;
@@ -22,7 +22,7 @@ impl WindowsBackend {
         ops: &[InputOp],
     ) -> Result<DispatchOutcome, BackendError> {
         let started = Instant::now();
-        let regions = self.regions.read().clone();
+        let regions = self.regions.read();
         let bound = ctx.bound_target;
         let bound_hwnd = bound
             .window_id
@@ -30,7 +30,7 @@ impl WindowsBackend {
             .or_else(|| bound.pid.and_then(find_window_for_pid));
 
         if let Some(hwnd) = bound_hwnd {
-            if security_blocked(&probe_hwnd_security(hwnd)) {
+            if is_hwnd_security_blocked_fast(hwnd) {
                 return Ok(blocked_outcome(
                     ctx.cursor_region_id,
                     ctx.cursor_x,
@@ -40,7 +40,7 @@ impl WindowsBackend {
         }
 
         let mut frame = FrameState {
-            regions: &regions,
+            regions: regions.as_slice(),
             bound_hwnd,
             cdp_url: bound.cdp_url.as_deref(),
             allow_serialized: ctx.allow_serialized_fallback,
@@ -63,7 +63,7 @@ impl WindowsBackend {
                     self.dispatch_pointer_move(&mut frame)?;
                 }
                 InputOp::PointerMoveRel { dx, dy } => {
-                    let (width, height) = logical_size(&regions, frame.region_id);
+                    let (width, height) = logical_size(regions.as_slice(), frame.region_id);
                     frame.cx = (frame.cx + *dx).clamp(0.0, width.max(0.0));
                     frame.cy = (frame.cy + *dy).clamp(0.0, height.max(0.0));
                     self.dispatch_pointer_move(&mut frame)?;
@@ -85,7 +85,7 @@ impl WindowsBackend {
                         let mask = self
                             .synthetic
                             .update_bound_button(frame.seat_id, *button, down);
-                        let child = resolve_input_child(root, Some((px, py)));
+                        let (child, _) = resolve_input_child_cached(root, Some((px, py)));
                         post_mouse_button_to_hwnd(child, *button, down, px, py, mask)?;
                         merge_tier(&mut frame.applied, DeliveryTier::SyntheticPointer);
                     } else {
@@ -144,12 +144,12 @@ impl WindowsBackend {
                     } else {
                         let child = frame
                             .keyboard_hwnd(self)
-                            .map(|hwnd| resolve_input_child(hwnd, frame.physical()));
-                        let skip_uia = child.is_some_and(is_edit_class);
+                            .map(|hwnd| resolve_input_child_cached(hwnd, frame.physical()));
+                        let skip_uia = child.is_some_and(|(_, is_edit)| is_edit);
                         if !skip_uia && self.try_uia_replace(&frame, text, *mode) {
                             merge_tier(&mut frame.applied, DeliveryTier::SemanticDirect);
-                        } else if let Some(child) = child {
-                            post_text_commit_to_hwnd(child, text, *mode)?;
+                        } else if let Some((child, is_edit)) = child {
+                            post_text_commit_with_hint(child, is_edit, text, *mode)?;
                             merge_tier(&mut frame.applied, DeliveryTier::SyntheticPointer);
                         } else if frame.allow_serialized {
                             frame.serial_actions.push(SendAction::Text(text.clone()));

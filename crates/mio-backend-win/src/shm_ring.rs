@@ -1,48 +1,56 @@
 //! Per-seat Windows lock-free SPSC shared-memory input rings.
 
+#![cfg(windows)]
+
 use std::collections::HashMap;
-use std::mem::size_of;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use mio_core::BackendError;
-use mio_proto::shm::{shm_ring_total_bytes, ShmInputRecord, ShmRingHeader};
-use mio_proto::{ShmRingReady, MAX_SHM_CAPACITY, SHM_MAGIC};
+use mio_proto::{ShmInputRecord, ShmRingReady};
 use parking_lot::Mutex;
-use windows::core::HSTRING;
-use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
-use windows::Win32::System::Memory::{
-    CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_ALL_ACCESS,
-    MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
-};
-use windows::Win32::System::Threading::CreateEventW;
-
-use crate::raii::OwnedHandle;
+use tokio::sync::mpsc::UnboundedSender;
 
 mod convert;
+mod slot;
+mod waiter;
 pub use convert::shm_record_to_input_op;
+use slot::ShmRingSlot;
+use waiter::{RingEvent, ShmWakeThread, MAX_WAIT_EVENTS};
 
 /// Manager of per-seat shared-memory rings and wake events.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct ShmRingManager {
     slots: Mutex<HashMap<u32, ShmRingSlot>>,
+    wake_tx: Arc<Mutex<Option<UnboundedSender<()>>>>,
+    waiter: Option<ShmWakeThread>,
+}
+
+impl Default for ShmRingManager {
+    fn default() -> Self {
+        let wake_tx = Arc::new(Mutex::new(None));
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            wake_tx: Arc::clone(&wake_tx),
+            waiter: ShmWakeThread::start(wake_tx),
+        }
+    }
 }
 
 impl ShmRingManager {
+    pub(crate) fn set_wake_sender(&self, tx: UnboundedSender<()>) {
+        *self.wake_tx.lock() = Some(tx);
+    }
+
     pub(crate) fn open_ring(
         &self,
         seat_id: u32,
         capacity: u32,
     ) -> Result<ShmRingReady, BackendError> {
-        if capacity == 0 || !capacity.is_power_of_two() || capacity > MAX_SHM_CAPACITY {
-            return Err(BackendError::Unsupported(format!(
-                "invalid shared-memory ring capacity {capacity}"
-            )));
-        }
-        let mut slots = self.slots.lock();
-        slots.remove(&seat_id);
         let slot = ShmRingSlot::open(seat_id, capacity)?;
         let ready = slot.ready();
+        let mut slots = self.slots.lock();
         slots.insert(seat_id, slot);
+        self.refresh_wake_events(&slots);
         Ok(ready)
     }
 
@@ -70,159 +78,75 @@ impl ShmRingManager {
     }
 
     pub(crate) fn remove_seat(&self, seat_id: u32) {
-        let removed = self.slots.lock().remove(&seat_id);
+        let mut slots = self.slots.lock();
+        let removed = slots.remove(&seat_id);
         drop(removed);
+        self.refresh_wake_events(&slots);
     }
-}
 
-#[derive(Debug)]
-struct ShmRingSlot {
-    _mapping: OwnedHandle,
-    event: OwnedHandle,
-    view: MEMORY_MAPPED_VIEW_ADDRESS,
-    header: *mut ShmRingHeader,
-    records: *mut ShmInputRecord,
-    capacity: u32,
-    seat_id: u32,
-    ring_bytes: u32,
-    name: String,
-}
-
-// SAFETY: the mapped header indices are accessed with atomic Acquire/Release
-// operations and all slot mutation is serialized by `ShmRingManager`'s mutex.
-unsafe impl Send for ShmRingSlot {}
-
-impl ShmRingSlot {
-    fn open(seat_id: u32, capacity: u32) -> Result<Self, BackendError> {
-        let ring_bytes = shm_ring_total_bytes(capacity)
-            .ok_or_else(|| BackendError::Fault("shm ring size overflow".to_owned()))?;
-        let pid = std::process::id();
-        let name = format!("Local\\mio-shm-{pid}-{seat_id}");
-        let event_name = format!("{name}-evt");
-        // SAFETY: names are valid NUL-terminated HSTRING values for this call.
-        let event = unsafe { CreateEventW(None, false, false, &HSTRING::from(&event_name)) }
-            .map_err(|err| BackendError::Fault(format!("CreateEventW failed: {err}")))?;
-        let event = OwnedHandle::new(event).ok_or_else(|| {
-            BackendError::Fault("CreateEventW returned invalid handle".to_owned())
-        })?;
-        // SAFETY: INVALID_HANDLE_VALUE creates a pagefile-backed section; the
-        // Local\ namespace scopes it to the current interactive session.
-        let mapping = unsafe {
-            CreateFileMappingW(
-                INVALID_HANDLE_VALUE,
-                None,
-                PAGE_READWRITE,
-                0,
-                ring_bytes,
-                &HSTRING::from(&name),
-            )
-        }
-        .map_err(|err| BackendError::Fault(format!("CreateFileMappingW failed: {err}")))?;
-        let mapping = OwnedHandle::new(mapping)
-            .ok_or_else(|| BackendError::Fault("CreateFileMappingW returned null".to_owned()))?;
-        // SAFETY: `mapping` is a live section handle and `ring_bytes` covers it.
-        let view = unsafe {
-            MapViewOfFile(
-                mapping.raw(),
-                FILE_MAP_ALL_ACCESS,
-                0,
-                0,
-                ring_bytes as usize,
-            )
+    fn refresh_wake_events(&self, slots: &HashMap<u32, ShmRingSlot>) {
+        let Some(waiter) = self.waiter.as_ref() else {
+            return;
         };
-        if view.Value.is_null() {
-            return Err(BackendError::Fault(
-                "MapViewOfFile failed for shared-memory ring".to_owned(),
-            ));
-        }
-        let base = view.Value.cast::<u8>();
-        // SAFETY: the mapped view is at least header + capacity records bytes.
-        let header = base.cast::<ShmRingHeader>();
-        // SAFETY: header is 64 bytes and records start immediately after it.
-        let records = unsafe { base.add(size_of::<ShmRingHeader>()) }.cast::<ShmInputRecord>();
-        // SAFETY: the mapping is exclusively owned during initialization.
-        unsafe {
-            std::ptr::write(
-                header,
-                ShmRingHeader {
-                    magic: SHM_MAGIC,
-                    version: 1,
-                    capacity,
-                    seat_id,
-                    write_idx: 0,
-                    read_idx: 0,
-                    dropped: 0,
-                    flags: 0,
-                    reserved: [0; 32],
-                },
-            );
-        }
-        Ok(Self {
-            _mapping: mapping,
-            event,
-            view,
-            header,
-            records,
-            capacity,
-            seat_id,
-            ring_bytes,
-            name,
-        })
-    }
-
-    fn ready(&self) -> ShmRingReady {
-        ShmRingReady {
-            seat_id: self.seat_id,
-            shm_descriptor: self.name.clone(),
-            ring_bytes: self.ring_bytes,
-            signal_handle: self.event.raw().0 as usize as u64,
-        }
-    }
-
-    fn drain(&self) -> Vec<ShmInputRecord> {
-        let mut out = Vec::new();
-        if self.capacity == 0 || self.records.is_null() {
-            return out;
-        }
-        // SAFETY: `header` points at the live mapped ring header.
-        let (read_atomic, write_atomic) = unsafe {
-            (
-                std::ptr::addr_of!((*self.header).read_idx).cast::<AtomicU32>(),
-                std::ptr::addr_of!((*self.header).write_idx).cast::<AtomicU32>(),
-            )
-        };
-        // SAFETY: the consumer owns `read_idx`; this is the sole reader slot.
-        let mut read_idx = unsafe { (&*read_atomic).load(Ordering::Relaxed) };
-        loop {
-            // SAFETY: producer publishes records before Release-storing write_idx.
-            let write_idx = unsafe { (&*write_atomic).load(Ordering::Acquire) };
-            if read_idx == write_idx {
-                break;
-            }
-            if write_idx.wrapping_sub(read_idx) > self.capacity {
-                read_idx = write_idx.wrapping_sub(self.capacity);
-            }
-            let slot = (read_idx & (self.capacity - 1)) as usize;
-            // SAFETY: slot is within capacity and copied before publishing read.
-            let record = unsafe { std::ptr::read(self.records.add(slot)) };
-            read_idx = read_idx.wrapping_add(1);
-            // SAFETY: consumer publishes the advanced index with Release ordering.
-            unsafe {
-                (&*read_atomic).store(read_idx, Ordering::Release);
-            }
-            out.push(record);
-        }
-        out
+        let mut keyed: Vec<(u32, Arc<RingEvent>)> =
+            slots.iter().map(|(id, slot)| (*id, slot.event())).collect();
+        keyed.sort_unstable_by_key(|(id, _)| *id);
+        let events = keyed
+            .into_iter()
+            .take(MAX_WAIT_EVENTS)
+            .map(|(_, event)| event)
+            .collect();
+        waiter.update_events(events);
     }
 }
 
-impl Drop for ShmRingSlot {
+impl Drop for ShmRingManager {
     fn drop(&mut self) {
-        if !self.view.Value.is_null() {
-            // SAFETY: `view` came from MapViewOfFile and is unmapped exactly once.
-            unsafe {
-                let _ = UnmapViewOfFile(self.view);
-            }
+        if let Some(mut waiter) = self.waiter.take() {
+            waiter.shutdown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+
+    use super::ShmRingManager;
+
+    #[test]
+    fn ring_event_wakes_tokio_receiver_and_shutdown_joins() {
+        let manager = ShmRingManager::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        manager.set_wake_sender(tx);
+        let ready = manager.open_ring(7, 8).expect("ring opens");
+        let event_name = HSTRING::from(format!("{}-evt", ready.shm_descriptor));
+        // SAFETY: opens the named ring signal event created by the manager.
+        let event =
+            unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &event_name) }.expect("event opens");
+
+        // Give the waiter thread time to rebuild its handle list and block.
+        std::thread::sleep(Duration::from_millis(5));
+        let signaled_at = Instant::now();
+        // SAFETY: `event` is a valid client event handle owned by this test.
+        unsafe { SetEvent(event) }.expect("SetEvent");
+        rx.blocking_recv().expect("wake notification");
+        let elapsed = signaled_at.elapsed();
+        assert!(elapsed < Duration::from_millis(5), "wake took {elapsed:?}");
+        // SAFETY: `event` was opened by this test and is closed once here.
+        unsafe {
+            let _ = CloseHandle(event);
+        }
+
+        let drop_started = Instant::now();
+        drop(manager);
+        assert!(
+            drop_started.elapsed() < Duration::from_millis(500),
+            "manager drop did not join promptly"
+        );
     }
 }

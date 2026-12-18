@@ -103,6 +103,8 @@ pub async fn run_daemon(args: DaemonArgs) -> Result<DaemonHandle> {
     let drain_backend = Arc::clone(&backend);
     let drain_shm: Arc<dyn Fn() -> Vec<(u32, ShmInputRecord)> + Send + Sync> =
         Arc::new(move || drain_backend.drain_shm_records());
+    let (shm_wake_tx, shm_wake_rx) = mpsc::unbounded_channel::<()>();
+    backend.set_shm_wake_sender(shm_wake_tx);
 
     let (human_tx, human_rx) = mpsc::unbounded_channel::<HumanWatcherEvent>();
     let watcher = if args.no_human_watcher {
@@ -136,6 +138,7 @@ pub async fn run_daemon(args: DaemonArgs) -> Result<DaemonHandle> {
         broker,
         regions,
         drain_shm,
+        shm_wake_rx,
         commands: command_rx,
         human_rx,
         human_keepalive: human_tx,

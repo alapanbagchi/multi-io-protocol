@@ -12,6 +12,11 @@ impl WindowsBackend {
         self.shm.drain_all()
     }
 
+    /// Registers a Tokio sender notified when any ring event is signaled.
+    pub fn set_shm_wake_sender(&self, tx: tokio::sync::mpsc::UnboundedSender<()>) {
+        self.shm.set_wake_sender(tx);
+    }
+
     pub(super) fn open_shm_ring_impl(
         &self,
         seat_id: u32,

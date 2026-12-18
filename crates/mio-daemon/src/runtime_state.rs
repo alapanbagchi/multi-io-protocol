@@ -78,10 +78,6 @@ impl BrokerEventLoop {
         }
     }
 
-    pub(crate) const fn shm_active(&self) -> bool {
-        self.shm_active
-    }
-
     pub(crate) fn handle_command(&mut self, command: BrokerCommand) {
         match command {
             BrokerCommand::RegisterSession {

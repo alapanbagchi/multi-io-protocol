@@ -21,6 +21,7 @@ pub(crate) struct BrokerLoopArgs {
     pub(crate) broker: Broker,
     pub(crate) regions: Arc<RwLock<Vec<Region>>>,
     pub(crate) drain_shm: Arc<dyn Fn() -> Vec<(u32, ShmInputRecord)> + Send + Sync>,
+    pub(crate) shm_wake_rx: mpsc::UnboundedReceiver<()>,
     pub(crate) commands: mpsc::UnboundedReceiver<BrokerCommand>,
     pub(crate) human_rx: mpsc::UnboundedReceiver<HumanWatcherEvent>,
     pub(crate) human_keepalive: mpsc::UnboundedSender<HumanWatcherEvent>,
@@ -55,6 +56,7 @@ pub(crate) async fn run_broker_loop(args: BrokerLoopArgs) -> anyhow::Result<()> 
         broker,
         regions,
         drain_shm,
+        mut shm_wake_rx,
         mut commands,
         mut human_rx,
         human_keepalive: _human_keepalive,
@@ -68,14 +70,15 @@ pub(crate) async fn run_broker_loop(args: BrokerLoopArgs) -> anyhow::Result<()> 
     let mut ticker = interval(Duration::from_millis(250));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     ticker.tick().await;
-    let mut fast = interval(Duration::from_millis(5));
-    fast.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    fast.tick().await;
 
     loop {
         tokio::select! {
             biased;
             _ = shutdown.changed() => break,
+            Some(()) = shm_wake_rx.recv() => {
+                while shm_wake_rx.try_recv().is_ok() {}
+                event_loop.drain_shm();
+            }
             command = commands.recv() => match command {
                 Some(command) => event_loop.handle_command(command),
                 None => break,
@@ -91,7 +94,6 @@ pub(crate) async fn run_broker_loop(args: BrokerLoopArgs) -> anyhow::Result<()> 
                     break;
                 }
             }
-            _ = fast.tick(), if event_loop.shm_active() => event_loop.drain_shm(),
             _ = ticker.tick() => event_loop.handle_tick(),
         }
     }

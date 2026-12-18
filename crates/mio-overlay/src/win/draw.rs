@@ -13,10 +13,10 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::{IDXGISurface, DXGI_PRESENT};
 
-use super::gpu::{self, GpuResources};
+use super::gpu::{self, set_brush, GpuResources};
 use super::paint::{
     brush_color, draw_annotation_shape, draw_boxed_text, draw_cursor_shape, draw_pressed_ring,
-    solid_brush, transparent,
+    transparent,
 };
 use super::theme_paint::{draw_badge, draw_theme_arrow};
 use crate::error::OverlayError;
@@ -126,7 +126,7 @@ unsafe fn draw_cursor(
     } else {
         cursor.config.color.0
     };
-    let ring_brush = unsafe { solid_brush(context, brush_color(RgbaColor(ring_rgba), alpha))? };
+    let ring_color = brush_color(RgbaColor(ring_rgba), alpha);
     if cursor.config.cursor_style == CursorStyle::Arrow {
         let geometry = match resources.geometry.get_or_build(theme) {
             Ok(geometry) => geometry,
@@ -147,9 +147,10 @@ unsafe fn draw_cursor(
         }
     } else {
         unsafe {
+            let ring_brush = set_brush(resources, ring_color);
             draw_cursor_shape(
                 context,
-                &ring_brush,
+                ring_brush,
                 cursor.config.cursor_style,
                 cx,
                 cy,
@@ -158,7 +159,10 @@ unsafe fn draw_cursor(
         }
     }
     if cursor.pressed_buttons != 0 {
-        unsafe { draw_pressed_ring(context, &ring_brush, cx, cy, theme.pressed_ring_radius) };
+        unsafe {
+            let ring_brush = set_brush(resources, ring_color);
+            draw_pressed_ring(context, ring_brush, cx, cy, theme.pressed_ring_radius);
+        }
     }
     if !cursor.config.badge_text.is_empty() {
         unsafe {
@@ -186,7 +190,7 @@ unsafe fn draw_annotation(
     let y = annotation.y - resources.origin_y;
     match annotation.kind {
         AnnotationKind::HighlightRect | AnnotationKind::PulseClick => unsafe {
-            draw_annotation_shape(context, annotation, x, y)?;
+            draw_annotation_shape(context, resources, annotation, x, y)?;
         },
         AnnotationKind::Label => {
             let width = if annotation.w > 0.0 {

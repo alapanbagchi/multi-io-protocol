@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 
-use super::gpu::GpuResources;
+use super::gpu::{set_brush, GpuResources};
 use crate::error::OverlayError;
 use crate::model::{Annotation, AnnotationKind, CursorStyle, RgbaColor};
 
@@ -40,13 +40,6 @@ pub(super) fn ellipse_at(x: f32, y: f32, radius: f32) -> D2D1_ELLIPSE {
         radiusX: radius,
         radiusY: radius,
     }
-}
-
-pub(super) unsafe fn solid_brush(
-    context: &ID2D1DeviceContext,
-    color: D2D1_COLOR_F,
-) -> Result<ID2D1SolidColorBrush, OverlayError> {
-    Ok(unsafe { context.CreateSolidColorBrush(&color, None) }?)
 }
 
 /// Draws the seat cursor glyph and pressed-button ring for one cursor style.
@@ -113,6 +106,7 @@ pub(super) unsafe fn draw_pressed_ring(
 /// Draws a rectangle or click-pulse annotation shape at overlay-local coordinates.
 pub(super) unsafe fn draw_annotation_shape(
     context: &ID2D1DeviceContext,
+    resources: &GpuResources,
     annotation: &Annotation,
     x: f32,
     y: f32,
@@ -125,21 +119,21 @@ pub(super) unsafe fn draw_annotation_shape(
                 right: x + annotation.w.max(1.0),
                 bottom: y + annotation.h.max(1.0),
             };
-            let fill = unsafe { solid_brush(context, brush_color(annotation.color, 0.22))? };
-            let outline = unsafe { solid_brush(context, brush_color(annotation.color, 0.95))? };
             unsafe {
-                context.FillRectangle(&rect, &fill);
-                context.DrawRectangle(&rect, &outline, 2.0, None::<&ID2D1StrokeStyle>);
+                let fill = set_brush(resources, brush_color(annotation.color, 0.22));
+                context.FillRectangle(&rect, fill);
+                let outline = set_brush(resources, brush_color(annotation.color, 0.95));
+                context.DrawRectangle(&rect, outline, 2.0, None::<&ID2D1StrokeStyle>);
             }
         }
         AnnotationKind::PulseClick => {
             let radius = (annotation.w.max(annotation.h).max(24.0) / 2.0).min(80.0);
             let pulse = ellipse_at(x, y, radius);
-            let fill = unsafe { solid_brush(context, brush_color(annotation.color, 0.25))? };
-            let outline = unsafe { solid_brush(context, brush_color(annotation.color, 0.90))? };
             unsafe {
-                context.FillEllipse(&pulse, &fill);
-                context.DrawEllipse(&pulse, &outline, 2.0, None::<&ID2D1StrokeStyle>);
+                let fill = set_brush(resources, brush_color(annotation.color, 0.25));
+                context.FillEllipse(&pulse, fill);
+                let outline = set_brush(resources, brush_color(annotation.color, 0.90));
+                context.DrawEllipse(&pulse, outline, 2.0, None::<&ID2D1StrokeStyle>);
             }
         }
         AnnotationKind::Label => {}
@@ -156,13 +150,13 @@ pub(super) unsafe fn draw_boxed_text(
     color: RgbaColor,
     alpha: f32,
 ) -> Result<(), OverlayError> {
-    let background = unsafe { solid_brush(context, brush_color(color, alpha))? };
+    let background = unsafe { set_brush(resources, brush_color(color, alpha)) };
     let rounded = D2D1_ROUNDED_RECT {
         rect,
         radiusX: 4.0,
         radiusY: 4.0,
     };
-    unsafe { context.FillRoundedRectangle(&rounded, &background) };
+    unsafe { context.FillRoundedRectangle(&rounded, background) };
     if text.is_empty() {
         return Ok(());
     }
@@ -175,7 +169,7 @@ pub(super) unsafe fn draw_boxed_text(
         b: 1.0,
         a: 1.0,
     };
-    let text_brush = unsafe { solid_brush(context, white)? };
+    let text_brush = unsafe { set_brush(resources, white) };
     let text_rect = D2D_RECT_F {
         left: rect.left + 6.0,
         top: rect.top + 1.0,
@@ -188,7 +182,7 @@ pub(super) unsafe fn draw_boxed_text(
             &wide,
             format,
             &text_rect,
-            &text_brush,
+            text_brush,
             D2D1_DRAW_TEXT_OPTIONS_CLIP,
             DWRITE_MEASURING_MODE_NATURAL,
         );

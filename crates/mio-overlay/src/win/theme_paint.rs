@@ -8,8 +8,8 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 
-use super::gpu::GpuResources;
-use super::paint::{brush_color, ellipse_at, solid_brush};
+use super::gpu::{set_brush, GpuResources};
+use super::paint::{brush_color, ellipse_at};
 use crate::error::OverlayError;
 use crate::model::RgbaColor;
 use crate::theme::{BadgeSpec, BadgeStyle, CursorTheme, FillStyle};
@@ -54,23 +54,21 @@ pub(super) unsafe fn draw_theme_arrow(
         }
     };
     let shadow_alpha = (theme.shadow.opacity * alpha).clamp(0.0, 1.0);
-    let shadow = unsafe {
-        solid_brush(
-            context,
+    unsafe {
+        context.SetTransform(&translation(cx + theme.shadow.dx, cy + theme.shadow.dy));
+        let shadow = set_brush(
+            resources,
             D2D1_COLOR_F {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,
                 a: shadow_alpha,
             },
-        )?
-    };
-    let fill = unsafe { solid_brush(context, fill_color)? };
-    unsafe {
-        context.SetTransform(&translation(cx + theme.shadow.dx, cy + theme.shadow.dy));
-        context.FillGeometry(geometry, &shadow, None::<&ID2D1Brush>);
+        );
+        context.FillGeometry(geometry, shadow, None::<&ID2D1Brush>);
         context.SetTransform(&translation(cx, cy));
-        context.FillGeometry(geometry, &fill, None::<&ID2D1Brush>);
+        let fill = set_brush(resources, fill_color);
+        context.FillGeometry(geometry, fill, None::<&ID2D1Brush>);
     }
     let outline_color = if theme.outline_width <= 0.0 {
         None
@@ -82,11 +80,11 @@ pub(super) unsafe fn draw_theme_arrow(
         Some(brush_color(RgbaColor(theme.outline_rgba), alpha))
     };
     if let Some(color) = outline_color {
-        let outline = unsafe { solid_brush(context, color)? };
         unsafe {
+            let outline = set_brush(resources, color);
             context.DrawGeometry(
                 geometry,
-                &outline,
+                outline,
                 theme.outline_width,
                 &resources.geometry.round_stroke,
             );
@@ -144,30 +142,37 @@ pub(super) unsafe fn draw_badge(
         b: 0.0,
         a: 0.28 * opacity,
     };
-    let shadow = unsafe { solid_brush(context, shadow_color)? };
-    unsafe { context.FillRoundedRectangle(&shadow_round, &shadow) };
+    unsafe {
+        let shadow = set_brush(resources, shadow_color);
+        context.FillRoundedRectangle(&shadow_round, shadow);
+    }
     let text_left = if dark {
-        let fill =
-            unsafe { solid_brush(context, brush_color(RgbaColor(DARK_CORE_RGBA), opacity))? };
-        unsafe { context.FillRoundedRectangle(&rounded, &fill) };
-        let border = unsafe { solid_brush(context, brush_color(color, opacity))? };
+        unsafe {
+            let fill = set_brush(resources, brush_color(RgbaColor(DARK_CORE_RGBA), opacity));
+            context.FillRoundedRectangle(&rounded, fill);
+        }
         if badge.border_width > 0.0 {
             unsafe {
+                let border = set_brush(resources, brush_color(color, opacity));
                 context.DrawRoundedRectangle(
                     &rounded,
-                    &border,
+                    border,
                     badge.border_width,
                     &resources.geometry.round_stroke,
                 );
             }
         }
-        let dot = ellipse_at(left + 8.0, top + height / 2.0, 3.0);
-        let dot_brush = unsafe { solid_brush(context, brush_color(color, opacity))? };
-        unsafe { context.FillEllipse(&dot, &dot_brush) };
+        unsafe {
+            let dot = ellipse_at(left + 8.0, top + height / 2.0, 3.0);
+            let dot_brush = set_brush(resources, brush_color(color, opacity));
+            context.FillEllipse(&dot, dot_brush);
+        }
         left + 15.0
     } else {
-        let fill = unsafe { solid_brush(context, brush_color(color, opacity))? };
-        unsafe { context.FillRoundedRectangle(&rounded, &fill) };
+        unsafe {
+            let fill = set_brush(resources, brush_color(color, opacity));
+            context.FillRoundedRectangle(&rounded, fill);
+        }
         left + 6.0
     };
     if !text.is_empty() {
@@ -183,15 +188,15 @@ pub(super) unsafe fn draw_badge(
             b: 1.0,
             a: opacity,
         };
-        let text_brush = unsafe { solid_brush(context, white)? };
         if let Some(format) = &resources.text_format {
             let wide: Vec<u16> = text.encode_utf16().collect();
             unsafe {
+                let text_brush = set_brush(resources, white);
                 context.DrawText(
                     &wide,
                     format,
                     &text_rect,
-                    &text_brush,
+                    text_brush,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP,
                     DWRITE_MEASURING_MODE_NATURAL,
                 );

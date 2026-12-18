@@ -15,7 +15,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use draw::OverlayDraw;
-use events::{current_thread_id, post_quit, post_redraw, wait_for_event, WindowEvent};
+use events::{
+    current_thread_id, drain_pending_redraws, post_quit, post_redraw, wait_for_event, WindowEvent,
+};
 use window::OverlayWindow;
 
 use crate::error::OverlayError;
@@ -28,6 +30,7 @@ pub struct WindowsOverlayRenderer {
     state: Arc<OverlayStateStore>,
     thread: Option<JoinHandle<()>>,
     thread_id: Arc<AtomicU32>,
+    redraw_pending: Arc<AtomicBool>,
     capture_excluded: Arc<AtomicBool>,
 }
 
@@ -39,6 +42,7 @@ impl WindowsOverlayRenderer {
             state,
             thread: None,
             thread_id: Arc::new(AtomicU32::new(0)),
+            redraw_pending: Arc::new(AtomicBool::new(false)),
             capture_excluded: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -51,11 +55,14 @@ impl OverlayRenderer for WindowsOverlayRenderer {
         }
         let state = Arc::clone(&self.state);
         let thread_id = Arc::clone(&self.thread_id);
+        let redraw_pending = Arc::clone(&self.redraw_pending);
         let capture_excluded = Arc::clone(&self.capture_excluded);
         let (tx, rx) = mpsc::sync_channel(1);
         let handle = thread::Builder::new()
             .name("mio-overlay".into())
-            .spawn(move || run_overlay_thread(state, thread_id, capture_excluded, tx))
+            .spawn(move || {
+                run_overlay_thread(state, thread_id, redraw_pending, capture_excluded, tx)
+            })
             .map_err(|e| OverlayError::Thread(format!("spawn overlay thread failed: {e}")))?;
 
         match rx.recv() {
@@ -78,8 +85,11 @@ impl OverlayRenderer for WindowsOverlayRenderer {
 
     fn request_redraw(&self) {
         let thread_id = self.thread_id.load(Ordering::SeqCst);
-        if thread_id != 0 {
-            let _ = post_redraw(thread_id);
+        if thread_id == 0 || self.redraw_pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if !post_redraw(thread_id) {
+            self.redraw_pending.store(false, Ordering::Release);
         }
     }
 
@@ -98,6 +108,7 @@ impl OverlayRenderer for WindowsOverlayRenderer {
         if handle.join().is_err() {
             tracing::warn!("overlay render thread panicked");
         }
+        self.redraw_pending.store(false, Ordering::Release);
         self.capture_excluded.store(false, Ordering::SeqCst);
     }
 }
@@ -111,6 +122,7 @@ impl Drop for WindowsOverlayRenderer {
 fn run_overlay_thread(
     state: Arc<OverlayStateStore>,
     thread_id: Arc<AtomicU32>,
+    redraw_pending: Arc<AtomicBool>,
     capture_excluded: Arc<AtomicBool>,
     startup_tx: SyncSender<Result<(), OverlayError>>,
 ) {
@@ -162,6 +174,8 @@ fn run_overlay_thread(
         if !force_redraw && pruned == 0 && generation == last_generation {
             continue;
         }
+        drain_pending_redraws();
+        redraw_pending.store(false, Ordering::Release);
         let snapshot = state.snapshot();
         let excluded = window.apply_capture_exclusion(snapshot.exclude_from_capture);
         capture_excluded.store(excluded, Ordering::SeqCst);

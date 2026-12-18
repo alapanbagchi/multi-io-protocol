@@ -2,8 +2,9 @@
 
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HMODULE, HWND};
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
+    D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1SolidColorBrush,
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
 };
 use windows::Win32::Graphics::Direct3D::{
@@ -41,6 +42,7 @@ pub(super) struct GpuResources {
     _d2d_device: ID2D1Device,
     _d2d_factory: ID2D1Factory1,
     pub(super) d2d_context: ID2D1DeviceContext,
+    pub(super) brush: ID2D1SolidColorBrush,
     pub(super) geometry: GeometryCache,
     pub(super) swapchain: IDXGISwapChain1,
     pub(super) dcomp_device: IDCompositionDevice,
@@ -152,6 +154,17 @@ pub(super) unsafe fn create_resources(
     let d2d_device = unsafe { d2d_factory.CreateDevice(&dxgi_device) }?;
     let d2d_context = unsafe { d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) }?;
     unsafe { d2d_context.SetDpi(96.0, 96.0) };
+    let brush = unsafe {
+        d2d_context.CreateSolidColorBrush(
+            &D2D1_COLOR_F {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
+            None,
+        )
+    }?;
     let geometry = GeometryCache::new(&d2d_factory)?;
     let (dwrite_factory, text_format) = match create_text_format() {
         Some((factory, format)) => (Some(factory), Some(format)),
@@ -165,6 +178,7 @@ pub(super) unsafe fn create_resources(
         _d2d_device: d2d_device,
         _d2d_factory: d2d_factory,
         d2d_context,
+        brush,
         geometry,
         swapchain,
         dcomp_device,
@@ -175,6 +189,15 @@ pub(super) unsafe fn create_resources(
         origin_x,
         origin_y,
     })
+}
+
+/// Updates the reusable solid brush color and returns it for an immediate draw.
+pub(super) unsafe fn set_brush(
+    resources: &GpuResources,
+    color: D2D1_COLOR_F,
+) -> &ID2D1SolidColorBrush {
+    unsafe { resources.brush.SetColor(&color) };
+    &resources.brush
 }
 
 fn create_text_format() -> Option<(IDWriteFactory, IDWriteTextFormat)> {

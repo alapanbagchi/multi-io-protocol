@@ -3,8 +3,8 @@
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PostThreadMessageW, TranslateMessage, MSG, WM_APP,
-    WM_DISPLAYCHANGE, WM_QUIT, WM_TIMER,
+    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage, MSG,
+    PM_REMOVE, WM_APP, WM_DISPLAYCHANGE, WM_QUIT, WM_TIMER,
 };
 
 const WM_APP_REDRAW: u32 = WM_APP + 1;
@@ -49,6 +49,25 @@ pub(super) fn current_thread_id() -> u32 {
 pub(super) fn post_redraw(thread_id: u32) -> bool {
     thread_id != 0
         && unsafe { PostThreadMessageW(thread_id, WM_APP_REDRAW, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+/// Non-blocking drain of queued `WM_APP_REDRAW` wakeups only.
+pub(super) fn drain_pending_redraws() {
+    let mut msg = MSG::default();
+    loop {
+        let found = unsafe {
+            PeekMessageW(
+                &mut msg,
+                None::<&HWND>,
+                WM_APP_REDRAW,
+                WM_APP_REDRAW,
+                PM_REMOVE,
+            )
+        };
+        if found.0 == 0 {
+            break;
+        }
+    }
 }
 
 /// Posts `WM_QUIT` to the render thread so its message loop exits cleanly.

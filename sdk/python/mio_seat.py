@@ -7,8 +7,10 @@ from typing import Any
 
 try:
     from .mio_common import *
+    from .mio_pacing import glide_cursor, stream_text_paced
 except ImportError:  # pragma: no cover - flat import when run from sdk/python
     from mio_common import *
+    from mio_pacing import glide_cursor, stream_text_paced
 
 _LEASE_MODES = {"none": 0, "shared": 1, "exclusive": 2, "preempt": 3}
 _SEMANTIC_ACTIONS = {
@@ -99,6 +101,16 @@ class Seat:
     def type_text(self, text: str, replace: bool = False) -> dict[str, Any]:
         return self.submit_ops([{"kind": MIO_INPUT_OP_TEXT_COMMIT,
                                  "state": int(replace), "text": text}])
+
+    def glide_to(self, x0: float, y0: float, x1: float, y1: float,
+                 duration_ms: float = 300.0, fps: float = 60.0, region_id: int = 1) -> None:
+        """Smoothly glides the seat cursor from ``(x0, y0)`` to ``(x1, y1)``."""
+        glide_cursor(self, x0, y0, x1, y1, duration_ms=duration_ms, fps=fps, region_id=region_id)
+
+    def stream_text(self, text: str, chunks_per_sec: float = 30.0,
+                    chunk_mode: str = "char") -> None:
+        """Streams ``text`` with jitter-free 1 ms frame-locked pacing (``char`` or ``word``)."""
+        stream_text_paced(self, text, chunks_per_sec=chunks_per_sec, chunk_mode=chunk_mode)
 
     def semantic_action(self, action: str | int, locator: str = "") -> dict[str, Any]:
         """Invoke a UIA/CDP semantic action with an optional element locator."""

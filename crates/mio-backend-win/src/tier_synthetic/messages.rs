@@ -26,12 +26,32 @@ const WIN_MASK: u16 = HID_MOD_LGUI | HID_MOD_RGUI;
 const NON_TEXT_MASK: u16 = CTRL_MASK | ALT_MASK | WIN_MASK;
 
 /// Posts UTF-8 text as `WM_CHAR` messages to a target control window.
+///
+/// Normalizes `\r\n` and bare `\n` to carriage return (`0x0D`) so Win32 `Edit`
+/// and `RichEdit` controls render multi-line `TextCommit` payloads cleanly.
 pub(crate) fn post_text_to_hwnd(hwnd: HWND, text: &str) -> Result<(), BackendError> {
-    for unit in text.encode_utf16() {
-        // SAFETY: `hwnd` is a caller-supplied window handle; PostMessageW is
-        // asynchronous and subject to normal UIPI rules.
-        unsafe { PostMessageW(hwnd, WM_CHAR, WPARAM(usize::from(unit)), LPARAM(1)) }
-            .map_err(|err| BackendError::Fault(format!("PostMessageW(WM_CHAR) failed: {err}")))?;
+    let mut prev_cr = false;
+    for ch in text.chars() {
+        if ch == '\n' {
+            if prev_cr {
+                prev_cr = false;
+                continue;
+            }
+            // SAFETY: `hwnd` is a caller-supplied window handle.
+            unsafe { PostMessageW(hwnd, WM_CHAR, WPARAM(0x0D), LPARAM(1)) }.map_err(|err| {
+                BackendError::Fault(format!("PostMessageW(WM_CHAR) failed: {err}"))
+            })?;
+            continue;
+        }
+        prev_cr = ch == '\r';
+        let mut units = [0u16; 2];
+        for unit in ch.encode_utf16(&mut units) {
+            // SAFETY: `hwnd` is a caller-supplied window handle; PostMessageW is
+            // asynchronous and subject to normal UIPI rules.
+            unsafe { PostMessageW(hwnd, WM_CHAR, WPARAM(usize::from(*unit)), LPARAM(1)) }.map_err(
+                |err| BackendError::Fault(format!("PostMessageW(WM_CHAR) failed: {err}")),
+            )?;
+        }
     }
     Ok(())
 }

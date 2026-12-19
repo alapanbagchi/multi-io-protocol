@@ -12,7 +12,7 @@ Empirical security data across large C/C++ systems codebases demonstrates that m
 * The Google Chromium project independently reported that **~70% of its severe security bugs** are memory safety problems (such as use-after-free and buffer overflows) [[2]](#references).
 * CISA, alongside international cybersecurity partners, recommends adopting memory-safe languages (MSLs) for new system components and high-risk parser/IPC boundaries [[3]](#references).
 
-At the same time, MIO requires native, deterministic, zero-GC latency for real-time multimodal agents and must be consumable from Python, TypeScript/Node, C/C++, Go, Swift, and Rust runtimes.
+At the same time, MIO requires native, deterministic, zero-GC latency for real-time multimodal agents and must be consumable from Rust, C/C++, TypeScript/Node, Go, and Swift runtimes.
 
 ## Decision
 

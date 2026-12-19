@@ -1,7 +1,7 @@
 # MIO Windows — Implementation Status & Remaining Work
 
-* **Date:** 2026-12-17
-* **Scope:** Status audit across all 10 Rust crates, C ABI (`include/mio.h`), MCP server (`mio-mcp`), and Python SDK (`sdk/python/`) against [protocol-spec.md](./protocol-spec.md), [architecture.md](./architecture.md), and [ADRs 0001–0005](./adr/README.md).
+* **Date:** 2026-12-19
+* **Scope:** Status audit across all 10 Rust crates, C ABI (`include/mio.h`), and MCP server (`mio-mcp`) against [protocol-spec.md](./protocol-spec.md), [architecture.md](./architecture.md), and [ADRs 0001–0005](./adr/README.md).
 * **Current state:** Windows v0.1, the Agent-Ready stack, and SPSC `ShmRing` primitives are implemented. Linux/macOS backends, an external WHQL-signed `IddCx` virtual-monitor driver, and Windows 11 Agent Workspace OS integration remain future phases.
 
 ---
@@ -19,9 +19,8 @@
 | Windows Daemon | `crates/mio-daemon/` | Implemented (current-user-SID DACL Named Pipe server, single-owner Tokio broker loop, multi-monitor overlay bridge, `mio.toml` config, bearer `auth_token`, rotating JSONL audit sink, pure-Win32 `Shell_NotifyIconW` system tray, SPSC ShmRing draining, live 2-window concurrent typing + capture + shm tests) | 10 |
 | C ABI Shared/Static Lib | `crates/mio-cabi/` + `include/mio.h` | Implemented (`cdylib`/`staticlib`/`rlib`, 16 exported entry points including JSON query helpers, `mio_capture_target`, `mio_resume_emergency_stop`, `mio_free_string`/`mio_free_bytes`; null-checked + `catch_unwind`) | 9 |
 | Diagnostic CLI | `crates/mio-cli/` | Implemented (`ping`, `workspaces`, `windows`, `inspect`, `capture`, `cdp-targets`, `demo-overlay`, `send-text`, `bench`, `resume-stop`) | 5 |
-| Native Stdio MCP Server | `crates/mio-mcp/` | Implemented (`#![forbid(unsafe_code)]`, MCP `2024-11-05`, 15 agent tools) | 10 |
-| Python `ctypes` SDK | `sdk/python/` | Implemented (zero third-party dependencies, `MioClient` + `Seat`, list/inspect/capture/bind/semantic actions/resume-emergency-stop, tested against `mio_client_cabi.dll`) | 16 |
-| **Total** | **10 Rust crates + C ABI + MCP + Python SDK** | **All workspace tests, clippy (`-D warnings`), rustfmt, and Python tests green** | **147** |
+| Native Stdio MCP Server | `crates/mio-mcp/` | Implemented (`#![forbid(unsafe_code)]`, MCP `2024-11-05`, 17 agent tools) | 22 |
+| **Total** | **10 Rust crates + C ABI + MCP** | **All workspace tests, clippy (`-D warnings`), and rustfmt green** | **148** |
 
 ---
 
@@ -40,8 +39,8 @@
 * **Tests:** `policy_blocked_recovers_when_pointer_moves_to_benign_destination` in `crates/mio-core/tests/broker_tests.rs`.
 
 ### P0.4 Recovering from `EmergencyStop` Without Restarting `mio-daemon` — [x] Completed
-* **Implemented:** Protocol `ResumeEmergencyStop` (`0x0407`) in `crates/mio-proto/src/messages/events.rs` and `crates/mio-proto/src/messages/mod.rs`; broker reset in `crates/mio-core/src/broker/arbitration.rs` (`reset_emergency_stop`) routed from `crates/mio-core/src/broker/mod.rs`; client method in `crates/mio-client/src/client/ops.rs`; C ABI in `include/mio.h` and `crates/mio-cabi/src/api/query.rs`; CLI `resume-stop` in `crates/mio-cli/src/args.rs` and `crates/mio-cli/src/commands/capture.rs`; MCP tool `mio_resume_emergency_stop` in `crates/mio-mcp/src/tools/mod.rs` and `crates/mio-mcp/src/tools/inspect.rs`; Python `MioClient.resume_emergency_stop()` in `sdk/python/mio.py`.
-* **Tests:** `resume_emergency_stop_resumes_yielded_seats_and_emits_seat_resume` in `crates/mio-core/tests/broker_tests.rs`; client, MCP, and Python parity tests.
+* **Implemented:** Protocol `ResumeEmergencyStop` (`0x0407`) in `crates/mio-proto/src/messages/events.rs` and `crates/mio-proto/src/messages/mod.rs`; broker reset in `crates/mio-core/src/broker/arbitration.rs` (`reset_emergency_stop`) routed from `crates/mio-core/src/broker/mod.rs`; client method in `crates/mio-client/src/client/ops.rs`; C ABI in `include/mio.h` and `crates/mio-cabi/src/api/query.rs`; CLI `resume-stop` in `crates/mio-cli/src/args.rs` and `crates/mio-cli/src/commands/capture.rs`; MCP tool `mio_resume_emergency_stop` in `crates/mio-mcp/src/tools/mod.rs` and `crates/mio-mcp/src/tools/inspect.rs`.
+* **Tests:** `resume_emergency_stop_resumes_yielded_seats_and_emits_seat_resume` in `crates/mio-core/tests/broker_tests.rs`; client and MCP tests.
 
 ### P0.5 Populate Real `FrameAck.latency_us` — [x] Completed
 * **Implemented:** `DispatchOutcome.dispatch_latency_us` in `crates/mio-core/src/backend.rs`; measured with `Instant::now()` around frame dispatch in `crates/mio-backend-win/src/router/dispatch.rs`; copied into `FrameAck.latency_us` in `crates/mio-core/src/broker/dispatch.rs`.
@@ -62,22 +61,22 @@
 ### P1.1 Per-Window & Region Screen Capture — [x] Completed
 * **Implemented:** Windows PNG capture with `PrintWindow(PW_RENDERFULLCONTENT)` and `BitBlt` fallback in `crates/mio-backend-win/src/capture.rs`, BGRA→RGB PNG encoding/downscale/size fallback in `crates/mio-backend-win/src/capture/encode.rs` and `crates/mio-backend-win/src/capture/gdi.rs`, router wiring in `crates/mio-backend-win/src/router/capture_impl.rs`; protocol `CaptureTarget (0x0114)` / `CaptureFrame (0x0115)` in `crates/mio-proto/src/messages/workspace.rs`, `crates/mio-proto/src/codec/payload_capture.rs`, and `crates/mio-proto/src/constants.rs` (`MAX_CAPTURE_BYTES`); `PolicyGuard` gating in `crates/mio-core/src/broker/workspace.rs`; client method in `crates/mio-client/src/client/ops.rs`; MCP `mio_capture_window` returning base64 PNG `ImageContent` in `crates/mio-mcp/src/tools/capture.rs` and `crates/mio-mcp/src/protocol.rs`; CLI `capture` in `crates/mio-cli/src/commands/capture.rs`.
 * **Notes:** Capture is implemented via GDI/`PrintWindow` (not `Windows.Graphics.Capture`). Images are downscaled to stay within `MAX_CAPTURE_BYTES = 950_000`.
-* **Tests:** `region_capture_returns_bounded_png` in `crates/mio-backend-win/tests/win_backend_tests.rs`; `capture_target_is_policy_gated_and_routed` in `crates/mio-core/tests/broker_tests.rs`; C ABI/Python capture tests.
+* **Tests:** `region_capture_returns_bounded_png` in `crates/mio-backend-win/tests/win_backend_tests.rs`; `capture_target_is_policy_gated_and_routed` in `crates/mio-core/tests/broker_tests.rs`; C ABI capture tests.
 
 ### P1.2 Automatic Local Chromium CDP Target Discovery — [x] Completed
 * **Implemented:** Bridge discovery in `crates/mio-bridge-cdp/src/discovery.rs`; MCP `mio_discover_cdp_targets` in `crates/mio-mcp/src/tools/capture.rs` and `crates/mio-mcp/src/schema/mod.rs`; CLI `cdp-targets --port <PORT>` in `crates/mio-cli/src/args.rs` and `crates/mio-cli/src/commands/capture.rs`.
 * **Notes:** Optional automatic `EnumWindows` title enrichment of `WindowList` tiers remains a possible future enhancement; explicit discovery is complete.
 
-### P1.3 Full C ABI & Python SDK Parity — [x] Completed
-* **Implemented:** `include/mio.h` and `crates/mio-cabi/` expose `mio_bind_target`, `mio_list_workspaces_json`, `mio_list_windows_json`, `mio_inspect_window_json`, `mio_capture_target`, `mio_resume_emergency_stop`, `mio_free_string`, and `mio_free_bytes` (`crates/mio-cabi/src/api/query.rs`, `crates/mio-cabi/src/api/query_support.rs`, `crates/mio-cabi/src/capture.rs`); Python SDK methods in `sdk/python/mio.py` and `sdk/python/mio_seat.py`, with ctypes mirror in `sdk/python/mio_ffi.py`.
-* **Tests:** `crates/mio-cabi/tests/cabi_tests.rs` and `sdk/python/test_mio_*.py`.
+### P1.3 Full C ABI Parity — [x] Completed
+* **Implemented:** `include/mio.h` and `crates/mio-cabi/` expose `mio_bind_target`, `mio_list_workspaces_json`, `mio_list_windows_json`, `mio_inspect_window_json`, `mio_capture_target`, `mio_resume_emergency_stop`, `mio_free_string`, and `mio_free_bytes` (`crates/mio-cabi/src/api/query.rs`, `crates/mio-cabi/src/api/query_support.rs`, `crates/mio-cabi/src/capture.rs`).
+* **Tests:** `crates/mio-cabi/tests/cabi_tests.rs`.
 
 ---
 
 ## 4. Priority P2 — Security Hardening, Configuration & Daily-Driver UX
 
 ### P2.1 Local Bearer `auth_token` Verification — [x] Completed
-* **Implemented:** Constant-time `Hello.auth_token` verification and `ErrorCode::Unauthorized` rejection in `crates/mio-core/src/broker/session.rs`; daemon `--auth-token` (`MIO_AUTH_TOKEN`) and `--auth-token-file` in `crates/mio-daemon/src/{args.rs,config.rs,server.rs,runtime_state.rs}` returning a wire `Error(Unauthorized)` before disconnecting; token plumbing across `mio-client`, `mio-cli`, `mio-mcp`, `mio-cabi`, and `sdk/python`.
+* **Implemented:** Constant-time `Hello.auth_token` verification and `ErrorCode::Unauthorized` rejection in `crates/mio-core/src/broker/session.rs`; daemon `--auth-token` (`MIO_AUTH_TOKEN`) and `--auth-token-file` in `crates/mio-daemon/src/{args.rs,config.rs,server.rs,runtime_state.rs}` returning a wire `Error(Unauthorized)` before disconnecting; token plumbing across `mio-client`, `mio-cli`, `mio-mcp`, and `mio-cabi`.
 * **Tests:** `auth_token_accepts_matching_and_rejects_mismatch` in `crates/mio-core/tests/broker_tests.rs`; live Named Pipe auth rejection/acceptance e2e test in `crates/mio-daemon/tests/daemon_e2e.rs`.
 
 ### P2.2 Persistent Configuration File (`mio.toml`) & Audit Log Sink — [x] Completed
@@ -110,7 +109,7 @@
 1. **Initialize Git Repository (`git init`) & Commit Baseline — [x] Completed**
    * Repository initialized cleanly with `.gitignore` and baseline Windows v0.1 implementation.
 2. **Sync Spec & Top-Level Documentation — [x] Completed**
-   * `README.md` now documents Windows v0.1 status, build/daemon/CLI/MCP/Python/C ABI quick start, and the roadmap.
+   * `README.md` now documents Windows v0.1 status, build/daemon/CLI/MCP/C ABI quick start, and the roadmap.
    * `docs/protocol-spec.md` now documents `InspectWindow`/`ElementTree`/`CaptureTarget`/`CaptureFrame` (Section 6.2), `OverlayConfig.theme_json` (Section 6.3), `ResumeEmergencyStop` (Section 6.5), and the 64-byte `ShmRingHeader` + `ShmInputRecord` layout (Section 2.2).
    * `docs/windows-remaining-work.md` (this file) was synchronized with implemented files and open items.
 3. **Release Profile & Binary Distribution — [x] Completed**

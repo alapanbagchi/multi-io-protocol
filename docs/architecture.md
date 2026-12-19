@@ -172,7 +172,7 @@ MioStatus mio_destroy_seat(MioClient* c, uint32_t seat_id);
 void      mio_disconnect(MioClient* c);
 ```
 
-This lets Python (`ctypes`/`cffi`/PyO3), TypeScript (`napi-rs`/FFI), Go (`cgo`), C++, Swift, and MCP servers consume MIO natively with zero reimplementation of framing or shm ring buffers.
+This lets Rust, C/C++, TypeScript (`napi-rs`/FFI), Go (`cgo`), Swift, and MCP servers consume MIO natively with zero reimplementation of framing or shm ring buffers.
 
 ---
 

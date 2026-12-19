@@ -2,8 +2,8 @@
 
 **A native, memory-safe, anti-cheat-safe protocol and daemon enabling simultaneous virtual cursors, concurrent typing, and isolated multi-agent desktop control across Windows, Linux, and macOS.**
 
-> **Status:** Windows v0.1 Implemented (10 Rust crates + C ABI + MCP Server + Python SDK)  
-> **Implemented & Tested Today:** Windows 10/11 `mio-daemon`, DirectComposition overlay, tiered UIA/CDP/SyntheticPointer/`PostMessage` delivery, Raw Input human preemption, capture-excluded overlays, window/region capture, CDP discovery, 15-tool MCP server, C ABI, Python SDK, and SPSC `ShmRing` primitives.  
+> **Status:** Windows v0.1 Implemented (10 Rust crates + C ABI + MCP Server)  
+> **Implemented & Tested Today:** Windows 10/11 `mio-daemon`, DirectComposition overlay, tiered UIA/CDP/SyntheticPointer/`PostMessage` delivery, Raw Input human preemption, capture-excluded overlays, window/region capture, CDP discovery, 17-tool MCP server, C ABI, and event-driven SPSC `ShmRing`.  
 > **Future Phases:** Linux/macOS backends, external WHQL-signed `IddCx` virtual-monitor driver, and Windows 11 Agent Workspace OS integration.
 
 ---
@@ -111,7 +111,7 @@ flowchart TB
 
 ## Windows Quick Start
 
-**Prerequisites:** Windows 10 (2004+) or Windows 11, stable Rust toolchain, and Python 3.10+ for the Python SDK tests. All commands below assume the repository root.
+**Prerequisites:** Windows 10 (2004+) or Windows 11 and a stable Rust toolchain. All commands below assume the repository root.
 
 ### 1. Build Release Binaries
 
@@ -149,9 +149,9 @@ Additional commands: `send-text --window-id <HWND> --text "..."`, `resume-stop`,
 
 ### 4. Connect AI Agents via `mio-mcp`
 
-`mio-mcp` is a native stdio MCP server (protocol `2024-11-05`) exposing 15 tools:
+`mio-mcp` is a native stdio MCP server (protocol `2024-11-05`) exposing 17 tools:
 
-`mio_list_workspaces`, `mio_list_windows`, `mio_inspect_window`, `mio_create_seat`, `mio_destroy_seat`, `mio_bind_target`, `mio_set_cursor_theme`, `mio_move_and_click`, `mio_type_text`, `mio_press_key`, `mio_semantic_action`, `mio_poll_events`, `mio_capture_window`, `mio_discover_cdp_targets`, `mio_resume_emergency_stop`.
+`mio_list_workspaces`, `mio_list_windows`, `mio_inspect_window`, `mio_create_seat`, `mio_destroy_seat`, `mio_bind_target`, `mio_set_cursor_theme`, `mio_move_and_click`, `mio_scroll`, `mio_drag`, `mio_type_text`, `mio_press_key`, `mio_semantic_action`, `mio_poll_events`, `mio_capture_window`, `mio_discover_cdp_targets`, `mio_resume_emergency_stop`.
 
 Example MCP client configuration:
 
@@ -168,32 +168,7 @@ Example MCP client configuration:
 
 Pass `--auth-token <TOKEN>` (or set `MIO_AUTH_TOKEN`) when the daemon verifies a bearer token. `mio_capture_window` returns an MCP `image` content item (base64 PNG) plus metadata, and `mio_discover_cdp_targets` queries the loopback Chromium `/json/list` endpoint.
 
-### 5. Use the Zero-Dependency Python SDK and C ABI
-
-Python 3.10+ (`sdk/python/mio.py`) wraps `mio_client_cabi.dll` with no third-party packages:
-
-```python
-import sys
-sys.path.insert(0, "sdk/python")
-from mio import MioClient
-
-with MioClient() as mio:
-    print("daemon time ns:", mio.ping())
-    print("windows:", mio.list_windows(workspace_id=1))
-    with mio.create_seat(label="agent-1", color=0x3B82F6FF, badge="A1") as seat:
-        seat.bind_window(0x1234, lease="exclusive")
-        seat.move_abs(320, 240)
-        seat.click()
-        seat.type_text("hello from Python")
-        width, height, png = mio.capture_window(0x1234)
-        print(width, height, len(png))
-```
-
-Run the Python SDK tests:
-
-```powershell
-python -m unittest discover -s sdk/python
-```
+### 5. Use the Native C ABI
 
 For C/C++ (or any FFI runtime), include [`include/mio.h`](include/mio.h) and link `mio_client_cabi.dll` / the import library. The C ABI exports session/seat operations, `mio_bind_target`, `mio_list_workspaces_json`, `mio_list_windows_json`, `mio_inspect_window_json`, `mio_capture_target`, `mio_resume_emergency_stop`, and `mio_free_string` / `mio_free_bytes`:
 
@@ -220,7 +195,7 @@ mio_disconnect(client);
 ## Development Roadmap
 
 1. **✅ Phase 0 — Spec & Foundation (Completed):** Protocol v0.1, Architecture Blueprint, and ADRs 0001–0005.
-2. **✅ Phase 1 — Windows v0.1 Core, Agent-Ready Stack & SPSC ShmRing (Completed):** `mio-proto`, `mio-core`, `mio-overlay`, `mio-bridge-cdp`, `mio-backend-win`, `mio-client`, `mio-daemon`, `mio-cabi`, `mio-cli`, and `mio-mcp`; DirectComposition ghost-cursor overlay with `WDA_EXCLUDEFROMCAPTURE` and 4 presets + custom JSON themes; UIA inspection/actions + `CreateSyntheticPointerDevice` (`PT_TOUCH`/`PT_PEN`) + `PostMessageW` + CDP bridge and loopback discovery; Raw Input human preemption and `Ctrl+Alt+Pause` emergency stop + `ResumeEmergencyStop`; window/region PNG capture; full C ABI + zero-dependency Python SDK; 15-tool MCP server; lock-free 64-byte-header/64-byte-record SPSC `ShmRing` primitives and `OpenShmRing`/`ShmRingReady` negotiation.
+2. **✅ Phase 1 — Windows v0.1 Core, Agent-Ready Stack & SPSC ShmRing (Completed):** `mio-proto`, `mio-core`, `mio-overlay`, `mio-bridge-cdp`, `mio-backend-win`, `mio-client`, `mio-daemon`, `mio-cabi`, `mio-cli`, and `mio-mcp`; DirectComposition ghost-cursor overlay with `WDA_EXCLUDEFROMCAPTURE` and 4 presets + custom JSON themes; UIA inspection/actions + `CreateSyntheticPointerDevice` (`PT_TOUCH`/`PT_PEN`) + `PostMessageW` + CDP bridge and loopback discovery; Raw Input human preemption and `Ctrl+Alt+Pause` emergency stop + `ResumeEmergencyStop`; window/region PNG capture; full C ABI; 17-tool MCP server; event-driven lock-free 64-byte-header/64-byte-record SPSC `ShmRing` and `OpenShmRing`/`ShmRingReady` negotiation.
 3. **⬜ Phase 2 — Linux Native Backend (Future):** Wayland `ext-transient-seat-v1` + `libei` (`reis`) shared backend, X11 MPX fallback, and headless `wlroots` isolated workspace manager.
 4. **⬜ Phase 3 — Windows Isolated Workspaces (Future / External):** External WHQL-signed `IddCx` virtual-monitor driver integration for `IsolatedVisual` and Windows 11 Agent Workspace / isolated session integration for `IsolatedSession` (workspace metadata scaffolding exists in `mio-backend-win`, but the OS/driver integration is not part of Windows v0.1).
 5. **⬜ Phase 4 — macOS Backend & Additional SDKs (Future):** macOS `AXUIElement` + `CGEventPostToPid` + `Virtualization.framework` backend, plus TypeScript/other thin client wrappers over the C ABI.

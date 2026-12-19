@@ -27,8 +27,8 @@ const NON_TEXT_MASK: u16 = CTRL_MASK | ALT_MASK | WIN_MASK;
 
 /// Posts UTF-8 text as `WM_CHAR` messages to a target control window.
 ///
-/// Normalizes `\r\n` and bare `\n` to carriage return (`0x0D`) so Win32 `Edit`
-/// and `RichEdit` controls render multi-line `TextCommit` payloads cleanly.
+/// Normalizes `\r\n` and bare `\n` into full `VK_RETURN` down/char/up sequences
+/// so both Win32 `Edit` and Windows 11 `RichEditD2DPT` insert real line breaks.
 pub(crate) fn post_text_to_hwnd(hwnd: HWND, text: &str) -> Result<(), BackendError> {
     let mut prev_cr = false;
     for ch in text.chars() {
@@ -37,13 +37,15 @@ pub(crate) fn post_text_to_hwnd(hwnd: HWND, text: &str) -> Result<(), BackendErr
                 prev_cr = false;
                 continue;
             }
-            // SAFETY: `hwnd` is a caller-supplied window handle.
-            unsafe { PostMessageW(hwnd, WM_CHAR, WPARAM(0x0D), LPARAM(1)) }.map_err(|err| {
-                BackendError::Fault(format!("PostMessageW(WM_CHAR) failed: {err}"))
-            })?;
+            post_enter_sequence(hwnd)?;
             continue;
         }
-        prev_cr = ch == '\r';
+        if ch == '\r' {
+            prev_cr = true;
+            post_enter_sequence(hwnd)?;
+            continue;
+        }
+        prev_cr = false;
         let mut units = [0u16; 2];
         for unit in ch.encode_utf16(&mut units) {
             // SAFETY: `hwnd` is a caller-supplied window handle; PostMessageW is
@@ -54,6 +56,14 @@ pub(crate) fn post_text_to_hwnd(hwnd: HWND, text: &str) -> Result<(), BackendErr
         }
     }
     Ok(())
+}
+
+fn post_enter_sequence(hwnd: HWND) -> Result<(), BackendError> {
+    post_key_message(hwnd, VK_RETURN.0, 0x1C, false, false)?;
+    // SAFETY: `hwnd` is a valid caller-supplied window handle.
+    unsafe { PostMessageW(hwnd, WM_CHAR, WPARAM(0x0D), LPARAM(1)) }
+        .map_err(|err| BackendError::Fault(format!("PostMessageW(WM_CHAR CR) failed: {err}")))?;
+    post_key_message(hwnd, VK_RETURN.0, 0x1C, false, true)
 }
 
 /// Commits text to a target control, replacing Edit content when requested.

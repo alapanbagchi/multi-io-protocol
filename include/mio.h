@@ -226,6 +226,27 @@ MioStatus mio_capture_target(MioClient *client,
 
 MioStatus mio_resume_emergency_stop(MioClient *client);
 
+/* Transfers an exclusive window lease from one seat to another.
+ * Writes resolved_tier and lease_id when the output pointers are non-null. */
+MioStatus mio_transfer_lease(MioClient *client,
+                             uint32_t from_seat_id,
+                             uint32_t to_seat_id,
+                             uint64_t window_id,
+                             uint8_t *out_resolved_tier,
+                             uint32_t *out_lease_id);
+
+/* Acquires a sub-region lock for a seat inside a window.
+ * A zero width or height releases any existing lock. Writes lock_id when
+ * out_lock_id is non-null. */
+MioStatus mio_acquire_region_lock(MioClient *client,
+                                 uint32_t seat_id,
+                                 uint64_t window_id,
+                                 int32_t x,
+                                 int32_t y,
+                                 uint32_t width,
+                                 uint32_t height,
+                                 uint32_t *out_lock_id);
+
 void mio_free_string(char *ptr);
 
 void mio_free_bytes(uint8_t *ptr, size_t len);

@@ -5,6 +5,7 @@ mod query;
 mod query_support;
 mod seat;
 mod session;
+mod swarm;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -19,6 +20,7 @@ pub use query::{
 };
 pub use seat::{mio_create_seat, mio_destroy_seat, mio_submit_frame};
 pub use session::{mio_connect, mio_disconnect, mio_ping, mio_poll_event};
+pub use swarm::{mio_acquire_region_lock, mio_transfer_lease};
 
 pub(crate) type ClientResult<T> = Result<T, MioStatus>;
 

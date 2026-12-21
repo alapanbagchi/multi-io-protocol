@@ -5,12 +5,13 @@ use std::ptr;
 
 use mio_client::ClientError;
 use mio_client_cabi::{
-    c_op_to_proto, c_str_to_string, mio_bind_target, mio_capture_target, mio_configure_overlay,
-    mio_connect, mio_create_seat, mio_destroy_seat, mio_disconnect, mio_free_bytes,
-    mio_free_string, mio_inspect_window_json, mio_list_windows_json, mio_list_workspaces_json,
-    mio_ping, mio_poll_event, mio_resume_emergency_stop, mio_submit_frame, opt_c_str_to_string,
-    proto_event_to_c, MioCaptureFrame, MioClient, MioEvent, MioEventKind, MioFrameAck,
-    MioHelloConfig, MioInputOp, MioInputOpKind, MioOverlayConfig, MioSeatConfig, MioStatus,
+    c_op_to_proto, c_str_to_string, mio_acquire_region_lock, mio_bind_target, mio_capture_target,
+    mio_configure_overlay, mio_connect, mio_create_seat, mio_destroy_seat, mio_disconnect,
+    mio_free_bytes, mio_free_string, mio_inspect_window_json, mio_list_windows_json,
+    mio_list_workspaces_json, mio_ping, mio_poll_event, mio_resume_emergency_stop,
+    mio_submit_frame, mio_transfer_lease, opt_c_str_to_string, proto_event_to_c, MioCaptureFrame,
+    MioClient, MioEvent, MioEventKind, MioFrameAck, MioHelloConfig, MioInputOp, MioInputOpKind,
+    MioOverlayConfig, MioSeatConfig, MioStatus,
 };
 use mio_proto::{
     DeliveryTier, ErrorCode, HumanActivity, HumanActivityKind, InputOp, KeyState, Message,
@@ -220,6 +221,38 @@ fn null_pointer_safety_on_all_entrypoints() {
     );
     assert_eq!(
         mio_resume_emergency_stop(ptr::null_mut()),
+        MioStatus::NullPointer
+    );
+
+    assert_eq!(
+        mio_transfer_lease(
+            ptr::null_mut(),
+            5,
+            6,
+            0x1234,
+            &mut resolved_tier,
+            &mut lease_id
+        ),
+        MioStatus::NullPointer
+    );
+    assert_eq!(
+        mio_transfer_lease(
+            ptr::null_mut(),
+            5,
+            6,
+            0x1234,
+            ptr::null_mut(),
+            ptr::null_mut()
+        ),
+        MioStatus::NullPointer
+    );
+    let mut lock_id = 0u32;
+    assert_eq!(
+        mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 300, 200, &mut lock_id),
+        MioStatus::NullPointer
+    );
+    assert_eq!(
+        mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 0, 0, ptr::null_mut()),
         MioStatus::NullPointer
     );
 

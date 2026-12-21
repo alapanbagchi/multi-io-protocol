@@ -15,10 +15,10 @@ pub mod status;
 pub mod types;
 
 pub use api::{
-    mio_bind_target, mio_capture_target, mio_configure_overlay, mio_connect, mio_create_seat,
-    mio_destroy_seat, mio_disconnect, mio_free_bytes, mio_free_string, mio_inspect_window_json,
-    mio_list_windows_json, mio_list_workspaces_json, mio_ping, mio_poll_event,
-    mio_resume_emergency_stop, mio_submit_frame,
+    mio_acquire_region_lock, mio_bind_target, mio_capture_target, mio_configure_overlay,
+    mio_connect, mio_create_seat, mio_destroy_seat, mio_disconnect, mio_free_bytes,
+    mio_free_string, mio_inspect_window_json, mio_list_windows_json, mio_list_workspaces_json,
+    mio_ping, mio_poll_event, mio_resume_emergency_stop, mio_submit_frame, mio_transfer_lease,
 };
 pub use convert::{c_op_to_proto, c_str_to_string, opt_c_str_to_string, proto_event_to_c};
 pub use status::MioStatus;

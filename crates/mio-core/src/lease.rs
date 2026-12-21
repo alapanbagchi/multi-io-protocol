@@ -15,12 +15,12 @@ pub struct LeaseAcquireResult {
     pub evicted_seat_id: Option<u32>,
 }
 
-/// Reason a lease acquisition was rejected.
+/// Reason a lease operation was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeaseConflict {
-    /// Another seat currently holds a conflicting lease.
+    /// Another seat (or no seat, when zero) holds the conflicting lease.
     HeldBy {
-        /// Seat identifier holding the conflicting lease.
+        /// Seat identifier holding the conflicting lease; zero if unleased.
         seat_id: u32,
     },
 }
@@ -35,11 +35,9 @@ impl LeaseConflict {
     }
 }
 
+/// Lease holder as `(seat_id, lease_id)`.
 #[derive(Debug, Clone, Copy)]
-struct LeaseHolder {
-    seat_id: u32,
-    lease_id: u32,
-}
+struct LeaseHolder(u32, u32);
 
 #[derive(Debug, Default)]
 struct WindowLeases {
@@ -90,14 +88,11 @@ impl LeaseManager {
         mode: LeaseMode,
     ) -> Result<LeaseAcquireResult, LeaseConflict> {
         match mode {
-            LeaseMode::None => {
-                let lease_id = self.allocate_lease_id();
-                Ok(LeaseAcquireResult {
-                    lease_id,
-                    mode,
-                    evicted_seat_id: None,
-                })
-            }
+            LeaseMode::None => Ok(LeaseAcquireResult {
+                lease_id: self.allocate_lease_id(),
+                mode,
+                evicted_seat_id: None,
+            }),
             LeaseMode::SharedReadOnly => self.acquire_shared(seat_id, window_id),
             LeaseMode::Exclusive => self.acquire_exclusive(seat_id, window_id, false),
             LeaseMode::ExclusivePreempt => self.acquire_exclusive(seat_id, window_id, true),
@@ -109,27 +104,28 @@ impl LeaseManager {
         seat_id: u32,
         window_id: u64,
     ) -> Result<LeaseAcquireResult, LeaseConflict> {
-        let entry = self.windows.entry(window_id).or_default();
-        if let Some(holder) = entry.exclusive {
-            if holder.seat_id != seat_id {
-                return Err(LeaseConflict::HeldBy {
-                    seat_id: holder.seat_id,
-                });
+        if let Some(holder) = self.windows.get(&window_id).and_then(|e| e.exclusive) {
+            if holder.0 != seat_id {
+                return Err(LeaseConflict::HeldBy { seat_id: holder.0 });
             }
         }
-        let lease_id = if let Some(existing) = entry.shared.get(&seat_id) {
-            existing.lease_id
-        } else {
-            let id = self.next_lease_id;
-            self.next_lease_id = self.next_lease_id.wrapping_add(1).max(1);
-            entry.shared.insert(
-                seat_id,
-                LeaseHolder {
-                    seat_id,
-                    lease_id: id,
-                },
-            );
-            id
+        let existing = self
+            .windows
+            .get(&window_id)
+            .and_then(|e| e.shared.get(&seat_id))
+            .map(|h| h.1);
+        let lease_id = match existing {
+            Some(id) => id,
+            None => {
+                let id = self.allocate_lease_id();
+                let holder = LeaseHolder(seat_id, id);
+                self.windows
+                    .entry(window_id)
+                    .or_default()
+                    .shared
+                    .insert(seat_id, holder);
+                id
+            }
         };
         Ok(LeaseAcquireResult {
             lease_id,
@@ -149,42 +145,52 @@ impl LeaseManager {
             .get(&window_id)
             .and_then(|entry| entry.exclusive);
         let mut evicted_seat_id = None;
-
+        let mode = if preempt {
+            LeaseMode::ExclusivePreempt
+        } else {
+            LeaseMode::Exclusive
+        };
         match existing {
-            Some(holder) if holder.seat_id == seat_id => {
+            Some(holder) if holder.0 == seat_id => {
                 return Ok(LeaseAcquireResult {
-                    lease_id: holder.lease_id,
-                    mode: if preempt {
-                        LeaseMode::ExclusivePreempt
-                    } else {
-                        LeaseMode::Exclusive
-                    },
+                    lease_id: holder.1,
+                    mode,
                     evicted_seat_id: None,
                 });
             }
-            Some(holder) if !preempt => {
-                return Err(LeaseConflict::HeldBy {
-                    seat_id: holder.seat_id,
-                });
-            }
-            Some(holder) => {
-                evicted_seat_id = Some(holder.seat_id);
-            }
+            Some(holder) if !preempt => return Err(LeaseConflict::HeldBy { seat_id: holder.0 }),
+            Some(holder) => evicted_seat_id = Some(holder.0),
             None => {}
         }
-
         let lease_id = self.allocate_lease_id();
-        let entry = self.windows.entry(window_id).or_default();
-        entry.exclusive = Some(LeaseHolder { seat_id, lease_id });
+        let holder = LeaseHolder(seat_id, lease_id);
+        self.windows.entry(window_id).or_default().exclusive = Some(holder);
         Ok(LeaseAcquireResult {
             lease_id,
-            mode: if preempt {
-                LeaseMode::ExclusivePreempt
-            } else {
-                LeaseMode::Exclusive
-            },
+            mode,
             evicted_seat_id,
         })
+    }
+
+    /// Atomically transfers the exclusive lease on `window_id` from
+    /// `from_seat_id` to `to_seat_id` with no unleased gap, assigning a fresh
+    /// handle. Fails with the holder (`0` if unleased) when the source does not
+    /// own an exclusive lease.
+    pub fn transfer_exclusive(
+        &mut self,
+        from_seat_id: u32,
+        to_seat_id: u32,
+        window_id: u64,
+    ) -> Result<u32, LeaseConflict> {
+        let existing = self.windows.get(&window_id).and_then(|e| e.exclusive);
+        if existing.is_none_or(|holder| holder.0 != from_seat_id) {
+            let seat_id = existing.map_or(0, |holder| holder.0);
+            return Err(LeaseConflict::HeldBy { seat_id });
+        }
+        let lease_id = self.allocate_lease_id();
+        let holder = LeaseHolder(to_seat_id, lease_id);
+        self.windows.entry(window_id).or_default().exclusive = Some(holder);
+        Ok(lease_id)
     }
 
     /// Checks whether `seat_id` may write to `window_id`.
@@ -195,10 +201,10 @@ impl LeaseManager {
             return Ok(());
         };
         if let Some(holder) = entry.exclusive {
-            if holder.seat_id == seat_id {
+            if holder.0 == seat_id {
                 return Ok(());
             }
-            return Err(holder.seat_id);
+            return Err(holder.0);
         }
         if entry.shared.contains_key(&seat_id) {
             return Err(seat_id);
@@ -212,10 +218,7 @@ impl LeaseManager {
     /// Releases every lease held by `seat_id`.
     pub fn release_seat(&mut self, seat_id: u32) {
         self.windows.retain(|_, entry| {
-            if entry
-                .exclusive
-                .is_some_and(|holder| holder.seat_id == seat_id)
-            {
+            if entry.exclusive.is_some_and(|holder| holder.0 == seat_id) {
                 entry.exclusive = None;
             }
             entry.shared.remove(&seat_id);

@@ -10,6 +10,7 @@ pub mod error;
 pub mod lease;
 pub mod policy;
 pub mod rate_limit;
+pub mod region_lock;
 pub mod seat;
 pub mod session;
 
@@ -25,5 +26,6 @@ pub use error::{BackendError, CoreError};
 pub use lease::{LeaseAcquireResult, LeaseConflict, LeaseManager};
 pub use policy::{PolicyConfig, PolicyGuard};
 pub use rate_limit::{RateLimitConfig, SeatRateLimiter};
+pub use region_lock::{rects_overlap, RegionLockEntry, RegionLockManager};
 pub use seat::{SeatLifecycle, SeatState};
 pub use session::SessionState;

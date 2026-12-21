@@ -13,6 +13,7 @@ use crate::error::CoreError;
 use crate::lease::LeaseManager;
 use crate::policy::{PolicyConfig, PolicyGuard};
 use crate::rate_limit::RateLimitConfig;
+use crate::region_lock::RegionLockManager;
 use crate::seat::SeatState;
 use crate::session::SessionState;
 
@@ -22,6 +23,7 @@ mod helpers;
 mod inspect;
 mod seat;
 mod session;
+mod swarm;
 mod workspace;
 
 /// One queued outgoing message addressed to a client session.
@@ -101,6 +103,7 @@ pub struct Broker {
     seats: HashMap<u32, SeatState>,
     blocked_reasons: HashMap<u32, mio_proto::PolicyReason>,
     leases: LeaseManager,
+    region_locks: RegionLockManager,
     policy: PolicyGuard,
     arbitrator: HumanArbitrator,
     audit: AuditLog,
@@ -117,6 +120,7 @@ impl fmt::Debug for Broker {
             .field("sessions", &self.sessions.len())
             .field("seats", &self.seats.len())
             .field("leases", &self.leases)
+            .field("region_locks", &self.region_locks)
             .field("arbitrator", &self.arbitrator)
             .field("audit", &self.audit)
             .finish_non_exhaustive()
@@ -140,6 +144,7 @@ impl Broker {
             seats: HashMap::new(),
             blocked_reasons: HashMap::new(),
             leases: LeaseManager::new(),
+            region_locks: RegionLockManager::new(),
             policy,
             arbitrator,
             audit,
@@ -184,6 +189,10 @@ impl Broker {
             Message::CreateSeat(req) => self.handle_create_seat(session_id, req_seq, req, now_ns),
             Message::DestroySeat(req) => self.handle_destroy_seat(session_id, req_seq, req),
             Message::BindTarget(req) => self.handle_bind_target(session_id, req_seq, req),
+            Message::TransferLease(req) => self.handle_transfer_lease(session_id, req_seq, req),
+            Message::AcquireRegionLock(req) => {
+                self.handle_acquire_region_lock(session_id, req_seq, req)
+            }
             Message::ConfigureOverlay(req) => {
                 self.handle_configure_overlay(session_id, req_seq, req)
             }
@@ -201,10 +210,7 @@ impl Broker {
                 self.handle_destroy_workspace(session_id, req_seq, req)
             }
             Message::ResumeEmergencyStop => self.reset_emergency_stop(),
-            _ => {
-                let err = CoreError::InvalidPayload("unexpected message direction".to_owned());
-                vec![error_message(session_id, req_seq, INVALID_ID, &err)]
-            }
+            _ => Self::unexpected_direction(session_id, req_seq),
         }
     }
 

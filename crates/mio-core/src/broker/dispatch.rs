@@ -69,16 +69,23 @@ impl Broker {
             ];
         }
 
-        if let Some(target) = self
+        let bound_window = self
             .seats
             .get(&seat_id)
             .and_then(|s| s.bound_target.as_ref())
-        {
-            if let Some(window_id) = target.window_id {
-                if let Err(holder) = self.leases.check_write_access(seat_id, window_id) {
-                    let err = CoreError::LeaseContested(holder);
-                    return vec![error_message(session_id, req_seq, seat_id, &err)];
-                }
+            .and_then(|target| target.window_id);
+        if let Some(window_id) = bound_window {
+            if let Err(holder) = self.leases.check_write_access(seat_id, window_id) {
+                let err = CoreError::LeaseContested(holder);
+                return vec![error_message(session_id, req_seq, seat_id, &err)];
+            }
+            let (cx, cy) = self
+                .seats
+                .get(&seat_id)
+                .map_or((0.0, 0.0), |seat| (seat.cursor_x, seat.cursor_y));
+            if let Err(holder) = self.check_region_access(seat_id, window_id, &frame.ops, cx, cy) {
+                let err = CoreError::LeaseContested(holder);
+                return vec![error_message(session_id, req_seq, seat_id, &err)];
             }
         }
 

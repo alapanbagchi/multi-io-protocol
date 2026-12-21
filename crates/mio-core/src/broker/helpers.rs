@@ -7,6 +7,11 @@ use crate::error::CoreError;
 use crate::seat::{SeatLifecycle, SeatState};
 
 impl Broker {
+    pub(super) fn unexpected_direction(session_id: u32, req_seq: u32) -> Vec<OutgoingMessage> {
+        let err = CoreError::InvalidPayload("unexpected message direction".to_owned());
+        vec![error_message(session_id, req_seq, INVALID_ID, &err)]
+    }
+
     pub(super) fn record_audit(
         &mut self,
         timestamp_ns: u64,

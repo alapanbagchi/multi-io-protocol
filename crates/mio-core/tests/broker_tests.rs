@@ -7,12 +7,12 @@ use mio_core::{
     TargetSecurityInfo,
 };
 use mio_proto::{
-    AnnotationKind, BindTarget, CaptureFrame, CaptureTarget, CreateSeat, CreateWorkspace,
-    DeliveryTier, DestroyWorkspace, ErrorCode, Hello, InputFrame, InputOp, KeyState, LeaseMode,
-    Message, MouseButton, OpenShmRing, OsKind, OverlayConfig, Rect, Region, ShmRingReady,
-    TargetKind, TextCommitMode, TouchPhase, UiElementInfo, WindowInfo, WorkspaceInfo,
-    WorkspaceKind, CAP_ALL, DEFAULT_SHM_CAPACITY, MAX_SHM_CAPACITY, SEAT_FLAG_AUTO_RESUME,
-    SHARED_DESKTOP_WORKSPACE_ID,
+    AcquireRegionLock, AnnotationKind, BindTarget, CaptureFrame, CaptureTarget, CreateSeat,
+    CreateWorkspace, DeliveryTier, DestroySeat, DestroyWorkspace, ErrorCode, Hello, InputFrame,
+    InputOp, KeyState, LeaseMode, Message, MouseButton, OpenShmRing, OsKind, OverlayConfig, Rect,
+    Region, RegionLockAck, ShmRingReady, TargetKind, TextCommitMode, TouchPhase, TransferLease,
+    UiElementInfo, WindowInfo, WorkspaceInfo, WorkspaceKind, CAP_ALL, DEFAULT_SHM_CAPACITY,
+    MAX_SHM_CAPACITY, SEAT_FLAG_AUTO_RESUME, SHARED_DESKTOP_WORKSPACE_ID,
 };
 use parking_lot::Mutex;
 
@@ -478,6 +478,23 @@ fn bind_window(
         target_kind: TargetKind::WindowId,
         target_ref: key.to_vec(),
         lease_mode: mode,
+    });
+    broker.handle_message(session_id, req_seq, msg, now_ns)
+}
+
+fn acquire_region(
+    broker: &mut Broker,
+    session_id: u32,
+    req_seq: u32,
+    seat_id: u32,
+    window_id: u64,
+    rect: Rect,
+    now_ns: u64,
+) -> Vec<mio_core::OutgoingMessage> {
+    let msg = Message::AcquireRegionLock(AcquireRegionLock {
+        seat_id,
+        window_id,
+        rect,
     });
     broker.handle_message(session_id, req_seq, msg, now_ns)
 }
@@ -1854,4 +1871,261 @@ fn open_shm_ring_and_workspace_lifecycle_routing() {
     );
     assert!(destroyed.is_empty());
     assert_eq!(backend.destroyed_workspaces(), vec![2]);
+}
+
+#[test]
+fn atomic_transfer_lease_hands_exclusive_window_between_seats() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "notepad.exe", "notepad.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_a, _) = connect(&mut broker, 60_000, 0);
+    let (session_b, _) = connect(&mut broker, 60_000, 0);
+    let (session_c, _) = connect(&mut broker, 60_000, 0);
+    let seat_a = create_seat(&mut broker, session_a, 0, 0);
+    let seat_b = create_seat(&mut broker, session_b, 0, 0);
+    let seat_c = create_seat(&mut broker, session_c, 0, 0);
+
+    let bound_a = bind_window(
+        &mut broker,
+        session_a,
+        3,
+        seat_a,
+        b"win100",
+        LeaseMode::Exclusive,
+        10,
+    );
+    let lease_a = match &bound_a[0].message {
+        Message::TargetBound(bound) => bound.lease_id,
+        other => panic!("unexpected: {other:?}"),
+    };
+    assert_ne!(lease_a, 0);
+
+    let transferred = broker.handle_message(
+        session_a,
+        4,
+        Message::TransferLease(TransferLease {
+            from_seat_id: seat_a,
+            to_seat_id: seat_b,
+            window_id: 100,
+        }),
+        20,
+    );
+    let bound_b = transferred
+        .iter()
+        .find_map(|m| match &m.message {
+            Message::TargetBound(bound) if bound.seat_id == seat_b => Some(*bound),
+            _ => None,
+        })
+        .expect("transfer target bound");
+    assert_ne!(bound_b.lease_id, 0);
+    assert_ne!(bound_b.lease_id, lease_a);
+
+    let denied_a = submit(
+        &mut broker,
+        session_a,
+        5,
+        seat_a,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 10.0,
+            y: 10.0,
+        }],
+        30,
+    );
+    assert_eq!(wire_error(&denied_a), Some(ErrorCode::LeaseContested));
+
+    let allowed_b = submit(
+        &mut broker,
+        session_b,
+        6,
+        seat_b,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 10.0,
+            y: 10.0,
+        }],
+        40,
+    );
+    assert_eq!(wire_error(&allowed_b), None);
+    assert!(allowed_b
+        .iter()
+        .any(|m| matches!(m.message, Message::FrameAck(_))));
+
+    let contested_c = bind_window(
+        &mut broker,
+        session_c,
+        7,
+        seat_c,
+        b"win100",
+        LeaseMode::Exclusive,
+        50,
+    );
+    assert_eq!(wire_error(&contested_c), Some(ErrorCode::LeaseContested));
+}
+
+#[test]
+fn region_locks_partition_window_and_release_on_empty_and_destroy() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "notepad.exe", "notepad.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_a, _) = connect(&mut broker, 60_000, 0);
+    let (session_b, _) = connect(&mut broker, 60_000, 0);
+    let seat_a = create_seat(&mut broker, session_a, 0, 0);
+    let seat_b = create_seat(&mut broker, session_b, 0, 0);
+    let _ = bind_window(
+        &mut broker,
+        session_a,
+        3,
+        seat_a,
+        b"win100",
+        LeaseMode::None,
+        10,
+    );
+    let _ = bind_window(
+        &mut broker,
+        session_b,
+        4,
+        seat_b,
+        b"win100",
+        LeaseMode::None,
+        10,
+    );
+
+    let left = Rect {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 600,
+    };
+    let right = Rect {
+        x: 400,
+        y: 0,
+        width: 400,
+        height: 600,
+    };
+    let ack = |out: &[mio_core::OutgoingMessage]| match out[0].message {
+        Message::RegionLockAck(RegionLockAck { lock_id, .. }) => lock_id,
+        _ => panic!("expected RegionLockAck"),
+    };
+    let lock_a = ack(&acquire_region(
+        &mut broker,
+        session_a,
+        5,
+        seat_a,
+        100,
+        left,
+        20,
+    ));
+    let lock_b = ack(&acquire_region(
+        &mut broker,
+        session_b,
+        6,
+        seat_b,
+        100,
+        right,
+        20,
+    ));
+    assert_ne!(lock_a, 0);
+    assert_ne!(lock_b, 0);
+    assert_ne!(lock_a, lock_b);
+
+    let overlap = acquire_region(
+        &mut broker,
+        session_b,
+        7,
+        seat_b,
+        100,
+        Rect {
+            x: 350,
+            y: 0,
+            width: 200,
+            height: 600,
+        },
+        30,
+    );
+    assert_eq!(wire_error(&overlap), Some(ErrorCode::LeaseContested));
+
+    let move_b = submit(
+        &mut broker,
+        session_b,
+        8,
+        seat_b,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 450.0,
+            y: 50.0,
+        }],
+        40,
+    );
+    assert_eq!(wire_error(&move_b), None);
+    let cross_a = submit(
+        &mut broker,
+        session_a,
+        9,
+        seat_a,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 450.0,
+            y: 50.0,
+        }],
+        50,
+    );
+    assert_eq!(wire_error(&cross_a), Some(ErrorCode::LeaseContested));
+    let own_a = submit(
+        &mut broker,
+        session_a,
+        10,
+        seat_a,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 50.0,
+            y: 50.0,
+        }],
+        60,
+    );
+    assert_eq!(wire_error(&own_a), None);
+
+    let released = acquire_region(&mut broker, session_b, 11, seat_b, 100, Rect::default(), 70);
+    assert_eq!(ack(&released), 0);
+    let lock_a_right = ack(&acquire_region(
+        &mut broker,
+        session_a,
+        12,
+        seat_a,
+        100,
+        right,
+        80,
+    ));
+    assert_ne!(lock_a_right, 0);
+
+    let denied_button = submit(
+        &mut broker,
+        session_b,
+        13,
+        seat_b,
+        vec![InputOp::PointerButton {
+            button: MouseButton::Left,
+            state: KeyState::Down,
+        }],
+        90,
+    );
+    assert_eq!(wire_error(&denied_button), Some(ErrorCode::LeaseContested));
+
+    let destroyed = broker.handle_message(
+        session_a,
+        14,
+        Message::DestroySeat(DestroySeat { seat_id: seat_a }),
+        100,
+    );
+    assert!(destroyed.is_empty());
+    let lock_b_again = ack(&acquire_region(
+        &mut broker,
+        session_b,
+        15,
+        seat_b,
+        100,
+        right,
+        110,
+    ));
+    assert_ne!(lock_b_again, 0);
 }

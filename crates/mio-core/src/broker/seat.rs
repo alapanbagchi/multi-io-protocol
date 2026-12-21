@@ -212,6 +212,7 @@ impl Broker {
         let owner = self.seats.get(&seat_id).map(|seat| seat.session_id);
         self.execute_dead_man_release(seat_id);
         self.leases.release_seat(seat_id);
+        self.region_locks.release_seat(seat_id);
         self.overlay.remove_seat(seat_id);
         self.seats.remove(&seat_id);
         self.blocked_reasons.remove(&seat_id);

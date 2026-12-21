@@ -17,7 +17,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_SETTEXT,
 };
 
+use super::clipboard_paste::try_clipboard_paste_to_hwnd;
 use crate::hid_map::{hid_usage_to_char, WinKeyMapping};
+
+const BULK_PASTE_THRESHOLD_BYTES: usize = 256;
 
 const SHIFT_MASK: u16 = HID_MOD_LSHIFT | HID_MOD_RSHIFT;
 const CTRL_MASK: u16 = HID_MOD_LCTRL | HID_MOD_RCTRL;
@@ -75,6 +78,13 @@ pub(crate) fn post_text_commit_with_hint(
 ) -> Result<(), BackendError> {
     if matches!(mode, TextCommitMode::ReplaceValue) && is_edit {
         return replace_edit_text(hwnd, text);
+    }
+    if is_edit
+        && matches!(mode, TextCommitMode::Append)
+        && text.len() >= BULK_PASTE_THRESHOLD_BYTES
+        && try_clipboard_paste_to_hwnd(hwnd, text)
+    {
+        return Ok(());
     }
     post_text_to_hwnd(hwnd, text)
 }

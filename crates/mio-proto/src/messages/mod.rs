@@ -67,6 +67,12 @@ pub enum Message {
     OpenShmRing(OpenShmRing),
     /// `ShmRingReady` response.
     ShmRingReady(ShmRingReady),
+    /// `TransferLease` request.
+    TransferLease(TransferLease),
+    /// `AcquireRegionLock` request.
+    AcquireRegionLock(AcquireRegionLock),
+    /// `RegionLockAck` response.
+    RegionLockAck(RegionLockAck),
     /// `SubmitFrame` request.
     SubmitFrame(SubmitFrame),
     /// `FrameAck` response.
@@ -118,6 +124,9 @@ impl Message {
             Self::ConfigureOverlay(_) => OP_CONFIGURE_OVERLAY,
             Self::OpenShmRing(_) => OP_OPEN_SHM_RING,
             Self::ShmRingReady(_) => OP_SHM_RING_READY,
+            Self::TransferLease(_) => OP_TRANSFER_LEASE,
+            Self::AcquireRegionLock(_) => OP_ACQUIRE_REGION_LOCK,
+            Self::RegionLockAck(_) => OP_REGION_LOCK_ACK,
             Self::SubmitFrame(_) => OP_SUBMIT_FRAME,
             Self::FrameAck(_) => OP_FRAME_ACK,
             Self::HumanActivity(_) => OP_HUMAN_ACTIVITY,

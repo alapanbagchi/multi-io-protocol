@@ -631,6 +631,29 @@ fn message_strategy() -> impl Strategy<Value = Message> {
                 })
             }
         ),
+        (any::<u32>(), any::<u32>(), any::<u64>()).prop_map(
+            |(from_seat_id, to_seat_id, window_id)| {
+                Message::TransferLease(TransferLease {
+                    from_seat_id,
+                    to_seat_id,
+                    window_id,
+                })
+            },
+        ),
+        (any::<u32>(), any::<u64>(), rect_strategy()).prop_map(|(seat_id, window_id, rect)| {
+            Message::AcquireRegionLock(AcquireRegionLock {
+                seat_id,
+                window_id,
+                rect,
+            })
+        }),
+        (any::<u32>(), any::<u64>(), any::<u32>()).prop_map(|(seat_id, window_id, lock_id)| {
+            Message::RegionLockAck(RegionLockAck {
+                seat_id,
+                window_id,
+                lock_id,
+            })
+        },),
         input_frame_strategy().prop_map(|frame| Message::SubmitFrame(SubmitFrame { frame })),
         (
             any::<u32>(),
@@ -835,6 +858,62 @@ fn envelope_framing_errors() {
     assert_eq!(decoded.header.msg_type, OP_PING);
     assert_eq!(decoded.header.payload_len, 8);
     assert_eq!(decoded.message, stale.message);
+}
+
+#[test]
+fn swarm_messages_truncated_and_trailing_rejected() {
+    let messages = [
+        (
+            OP_TRANSFER_LEASE,
+            16,
+            Message::TransferLease(TransferLease {
+                from_seat_id: 1,
+                to_seat_id: 2,
+                window_id: 0x1122_3344_5566_7788,
+            }),
+        ),
+        (
+            OP_ACQUIRE_REGION_LOCK,
+            28,
+            Message::AcquireRegionLock(AcquireRegionLock {
+                seat_id: 3,
+                window_id: 0x1122_3344_5566_7788,
+                rect: Rect {
+                    x: -4,
+                    y: 5,
+                    width: 640,
+                    height: 480,
+                },
+            }),
+        ),
+        (
+            OP_REGION_LOCK_ACK,
+            16,
+            Message::RegionLockAck(RegionLockAck {
+                seat_id: 3,
+                window_id: 0x1122_3344_5566_7788,
+                lock_id: 9,
+            }),
+        ),
+    ];
+
+    for (opcode, expected_len, message) in messages {
+        let payload = encode_message(&message).unwrap();
+        assert_eq!(payload.len(), expected_len);
+        assert_eq!(decode_message(opcode, &payload).unwrap(), message);
+
+        let mut trailing = payload.clone();
+        trailing.push(0xAA);
+        assert_eq!(
+            decode_message(opcode, &trailing),
+            Err(ProtoError::TrailingBytes(1))
+        );
+
+        assert!(matches!(
+            decode_message(opcode, &payload[..payload.len() - 1]),
+            Err(ProtoError::UnexpectedEof { .. })
+        ));
+    }
 }
 
 #[test]

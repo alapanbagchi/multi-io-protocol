@@ -7,6 +7,7 @@ mod payload_input_ops;
 mod payload_inspect;
 mod payload_seat;
 mod payload_session;
+mod payload_swarm;
 mod payload_workspace;
 pub mod reader;
 pub mod writer;
@@ -18,14 +19,14 @@ use crate::constants::{HEADER_LEN, MAGIC, MAX_PAYLOAD_LEN, VER_MAJOR};
 use crate::error::ProtoError;
 use crate::header::MessageHeader;
 use crate::messages::{
-    Envelope, Message, OP_BIND_TARGET, OP_CAPTURE_FRAME, OP_CAPTURE_TARGET, OP_CONFIGURE_OVERLAY,
-    OP_CREATE_SEAT, OP_CREATE_WORKSPACE, OP_DELIVERY_TIER_CHANGED, OP_DESTROY_SEAT,
-    OP_DESTROY_WORKSPACE, OP_ELEMENT_TREE, OP_EMERGENCY_STOP, OP_ERROR, OP_FRAME_ACK, OP_GOODBYE,
-    OP_HELLO, OP_HELLO_ACK, OP_HUMAN_ACTIVITY, OP_INSPECT_WINDOW, OP_LIST_WINDOWS,
-    OP_LIST_WORKSPACES, OP_OPEN_SHM_RING, OP_PING, OP_POLICY_BLOCKED, OP_PONG,
-    OP_RESUME_EMERGENCY_STOP, OP_SEAT_CREATED, OP_SEAT_RESUME, OP_SEAT_YIELD, OP_SHM_RING_READY,
-    OP_SUBMIT_FRAME, OP_TARGET_BOUND, OP_WINDOW_LIST, OP_WORKSPACE_CREATED, OP_WORKSPACE_LIST,
-    OP_WORKSPACE_TOPOLOGY_CHANGED,
+    Envelope, Message, OP_ACQUIRE_REGION_LOCK, OP_BIND_TARGET, OP_CAPTURE_FRAME, OP_CAPTURE_TARGET,
+    OP_CONFIGURE_OVERLAY, OP_CREATE_SEAT, OP_CREATE_WORKSPACE, OP_DELIVERY_TIER_CHANGED,
+    OP_DESTROY_SEAT, OP_DESTROY_WORKSPACE, OP_ELEMENT_TREE, OP_EMERGENCY_STOP, OP_ERROR,
+    OP_FRAME_ACK, OP_GOODBYE, OP_HELLO, OP_HELLO_ACK, OP_HUMAN_ACTIVITY, OP_INSPECT_WINDOW,
+    OP_LIST_WINDOWS, OP_LIST_WORKSPACES, OP_OPEN_SHM_RING, OP_PING, OP_POLICY_BLOCKED, OP_PONG,
+    OP_REGION_LOCK_ACK, OP_RESUME_EMERGENCY_STOP, OP_SEAT_CREATED, OP_SEAT_RESUME, OP_SEAT_YIELD,
+    OP_SHM_RING_READY, OP_SUBMIT_FRAME, OP_TARGET_BOUND, OP_TRANSFER_LEASE, OP_WINDOW_LIST,
+    OP_WORKSPACE_CREATED, OP_WORKSPACE_LIST, OP_WORKSPACE_TOPOLOGY_CHANGED,
 };
 
 /// Encodes a message's payload (without header) to bytes.
@@ -60,6 +61,9 @@ pub fn encode_message(message: &Message) -> Result<Vec<u8>, ProtoError> {
         Message::ConfigureOverlay(m) => payload_seat::encode_configure_overlay(&mut w, m)?,
         Message::OpenShmRing(m) => payload_seat::encode_open_shm_ring(&mut w, m)?,
         Message::ShmRingReady(m) => payload_seat::encode_shm_ring_ready(&mut w, m)?,
+        Message::TransferLease(m) => payload_swarm::encode_transfer_lease(&mut w, m)?,
+        Message::AcquireRegionLock(m) => payload_swarm::encode_acquire_region_lock(&mut w, m)?,
+        Message::RegionLockAck(m) => payload_swarm::encode_region_lock_ack(&mut w, m)?,
         Message::SubmitFrame(m) => payload_input::encode_submit_frame(&mut w, m)?,
         Message::FrameAck(m) => payload_input::encode_frame_ack(&mut w, m)?,
         Message::HumanActivity(m) => payload_events::encode_human_activity(&mut w, m)?,
@@ -129,6 +133,13 @@ pub fn decode_message(msg_type: u16, payload: &[u8]) -> Result<Message, ProtoErr
         }
         OP_OPEN_SHM_RING => Message::OpenShmRing(payload_seat::decode_open_shm_ring(&mut r)?),
         OP_SHM_RING_READY => Message::ShmRingReady(payload_seat::decode_shm_ring_ready(&mut r)?),
+        OP_TRANSFER_LEASE => Message::TransferLease(payload_swarm::decode_transfer_lease(&mut r)?),
+        OP_ACQUIRE_REGION_LOCK => {
+            Message::AcquireRegionLock(payload_swarm::decode_acquire_region_lock(&mut r)?)
+        }
+        OP_REGION_LOCK_ACK => {
+            Message::RegionLockAck(payload_swarm::decode_region_lock_ack(&mut r)?)
+        }
         OP_SUBMIT_FRAME => Message::SubmitFrame(payload_input::decode_submit_frame(&mut r)?),
         OP_FRAME_ACK => Message::FrameAck(payload_input::decode_frame_ack(&mut r)?),
         OP_HUMAN_ACTIVITY => Message::HumanActivity(payload_events::decode_human_activity(&mut r)?),

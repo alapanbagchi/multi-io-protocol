@@ -1,6 +1,6 @@
 //! Seat, target binding, and overlay messages (`0x0200-0x02FF`).
 
-use crate::types::{DeliveryTier, KeymapFormat, LeaseMode, OverlayConfig, TargetKind};
+use crate::types::{DeliveryTier, KeymapFormat, LeaseMode, OverlayConfig, Rect, TargetKind};
 
 // ---------------------------------------------------------------------------
 // Seat, target binding & overlay opcodes (0x0200-0x02FF)
@@ -22,6 +22,12 @@ pub const OP_CONFIGURE_OVERLAY: u16 = 0x0206;
 pub const OP_OPEN_SHM_RING: u16 = 0x0207;
 /// `ShmRingReady` opcode.
 pub const OP_SHM_RING_READY: u16 = 0x0208;
+/// `TransferLease` opcode.
+pub const OP_TRANSFER_LEASE: u16 = 0x020A;
+/// `AcquireRegionLock` opcode.
+pub const OP_ACQUIRE_REGION_LOCK: u16 = 0x020B;
+/// `RegionLockAck` opcode.
+pub const OP_REGION_LOCK_ACK: u16 = 0x020C;
 
 /// Request to create a new virtual input seat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,4 +121,37 @@ pub struct ShmRingReady {
     pub ring_bytes: u32,
     /// Platform event/signal handle used to wake the consumer.
     pub signal_handle: u64,
+}
+
+/// Request to atomically hand an exclusive window lease to another seat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferLease {
+    /// Seat currently holding the lease.
+    pub from_seat_id: u32,
+    /// Seat receiving the lease.
+    pub to_seat_id: u32,
+    /// Window covered by the lease.
+    pub window_id: u64,
+}
+
+/// Request to reserve a sub-rectangle inside a window for a seat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcquireRegionLock {
+    /// Seat requesting the region.
+    pub seat_id: u32,
+    /// Window containing the region.
+    pub window_id: u64,
+    /// Sub-rectangle; an empty rect releases the seat's region lock.
+    pub rect: Rect,
+}
+
+/// Response confirming a region lock acquisition or release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegionLockAck {
+    /// Seat owning the region lock.
+    pub seat_id: u32,
+    /// Window containing the region.
+    pub window_id: u64,
+    /// Assigned lock handle; zero means the region lock was released.
+    pub lock_id: u32,
 }

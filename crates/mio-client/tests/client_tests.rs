@@ -6,14 +6,14 @@ use std::rc::Rc;
 
 use mio_client::{read_envelope, ClientConfig, ClientError, MioClient};
 use mio_proto::{
-    encode_envelope, BindTarget, CaptureFrame, CaptureTarget, CreateSeat, CreateWorkspace,
-    DeliveryTier, DestroyWorkspace, ElementTree, Envelope, Error as ProtoErrorMsg, ErrorCode,
-    FrameAck, Hello, HelloAck, HumanActivity, HumanActivityKind, InputFrame, InputOp, KeyState,
-    KeymapFormat, LeaseMode, Message, MessageHeader, OpenShmRing, OsKind, OverlayConfig, Pong,
-    ProtoError, Rect, Region, SeatCreated, SeatYield, ShmRingReady, TargetBound, TargetKind,
-    UiElementInfo, WindowInfo, WindowList, WorkspaceCreated, WorkspaceInfo, WorkspaceKind,
-    WorkspaceList, YieldReason, CAP_ALL, FLAG_IS_EVENT, FLAG_IS_RESPONSE, MAX_PAYLOAD_LEN,
-    UI_PATTERN_INVOKE,
+    encode_envelope, AcquireRegionLock, BindTarget, CaptureFrame, CaptureTarget, CreateSeat,
+    CreateWorkspace, DeliveryTier, DestroyWorkspace, ElementTree, Envelope, Error as ProtoErrorMsg,
+    ErrorCode, FrameAck, Hello, HelloAck, HumanActivity, HumanActivityKind, InputFrame, InputOp,
+    KeyState, KeymapFormat, LeaseMode, Message, MessageHeader, OpenShmRing, OsKind, OverlayConfig,
+    Pong, ProtoError, Rect, Region, RegionLockAck, SeatCreated, SeatYield, ShmRingReady,
+    TargetBound, TargetKind, TransferLease, UiElementInfo, WindowInfo, WindowList,
+    WorkspaceCreated, WorkspaceInfo, WorkspaceKind, WorkspaceList, YieldReason, CAP_ALL,
+    FLAG_IS_EVENT, FLAG_IS_RESPONSE, MAX_PAYLOAD_LEN, UI_PATTERN_INVOKE,
 };
 
 #[derive(Debug)]
@@ -522,6 +522,80 @@ fn capture_shm_workspace_and_emergency_stop_roundtrip() {
         Message::DestroyWorkspace(DestroyWorkspace { workspace_id: 9 })
     );
     assert_eq!(sent[5].message, Message::ResumeEmergencyStop);
+    for (index, env) in sent.iter().enumerate() {
+        assert_eq!(env.header.seq_id, index as u32 + 1);
+    }
+}
+
+#[test]
+fn swarm_lease_transfer_and_region_lock_roundtrip() {
+    let bound = TargetBound {
+        seat_id: 6,
+        resolved_tier: DeliveryTier::SemanticDirect,
+        granted_caps: CAP_ALL,
+        lease_id: 42,
+    };
+    let rect = Rect {
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 200,
+    };
+    let lock_ack = RegionLockAck {
+        seat_id: 6,
+        window_id: 0x1234,
+        lock_id: 77,
+    };
+
+    let mut inbound = Vec::new();
+    inbound.extend(server_frame(
+        1,
+        FLAG_IS_RESPONSE,
+        Message::HelloAck(hello_ack()),
+    ));
+    inbound.extend(server_frame(
+        2,
+        FLAG_IS_RESPONSE,
+        Message::TargetBound(bound),
+    ));
+    inbound.extend(server_frame(
+        3,
+        FLAG_IS_RESPONSE,
+        Message::RegionLockAck(lock_ack.clone()),
+    ));
+
+    let (stream, outbound) = MockStream::new(inbound);
+    let mut client = MioClient::connect_with_stream(stream, config()).expect("handshake");
+
+    assert_eq!(
+        client.transfer_lease(5, 6, 0x1234).expect("transfer lease"),
+        bound
+    );
+    assert_eq!(
+        client
+            .acquire_region_lock(6, 0x1234, rect)
+            .expect("region lock"),
+        lock_ack
+    );
+
+    let sent = sent_envelopes(&outbound);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(
+        sent[1].message,
+        Message::TransferLease(TransferLease {
+            from_seat_id: 5,
+            to_seat_id: 6,
+            window_id: 0x1234,
+        })
+    );
+    assert_eq!(
+        sent[2].message,
+        Message::AcquireRegionLock(AcquireRegionLock {
+            seat_id: 6,
+            window_id: 0x1234,
+            rect,
+        })
+    );
     for (index, env) in sent.iter().enumerate() {
         assert_eq!(env.header.seq_id, index as u32 + 1);
     }

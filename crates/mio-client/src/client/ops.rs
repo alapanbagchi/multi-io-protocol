@@ -1,10 +1,11 @@
 //! High-level RPC operations for [`MioClient`].
 
 use mio_proto::{
-    BindTarget, CaptureFrame, CaptureTarget, ConfigureOverlay, CreateSeat, CreateWorkspace,
-    DestroySeat, DestroyWorkspace, ElementTree, FrameAck, Goodbye, InputFrame, InspectWindow,
-    ListWindows, Message, OpenShmRing, OverlayConfig, Ping, Pong, SeatCreated, ShmRingReady,
-    SubmitFrame, TargetBound, WindowInfo, WorkspaceInfo,
+    AcquireRegionLock, BindTarget, CaptureFrame, CaptureTarget, ConfigureOverlay, CreateSeat,
+    CreateWorkspace, DestroySeat, DestroyWorkspace, ElementTree, FrameAck, Goodbye, InputFrame,
+    InspectWindow, ListWindows, Message, OpenShmRing, OverlayConfig, Ping, Pong, Rect,
+    RegionLockAck, SeatCreated, ShmRingReady, SubmitFrame, TargetBound, TransferLease, WindowInfo,
+    WorkspaceInfo,
 };
 
 use super::MioClient;
@@ -94,6 +95,48 @@ impl<S: FrameStream> MioClient<S> {
             seat_id,
             overlay,
         }))
+    }
+
+    /// Transfers an exclusive window lease between seats.
+    pub fn transfer_lease(
+        &mut self,
+        from_seat_id: u32,
+        to_seat_id: u32,
+        window_id: u64,
+    ) -> Result<TargetBound, ClientError> {
+        self.request_expect(
+            Message::TransferLease(TransferLease {
+                from_seat_id,
+                to_seat_id,
+                window_id,
+            }),
+            "TargetBound",
+            |msg| match msg {
+                Message::TargetBound(bound) => Some(bound),
+                _ => None,
+            },
+        )
+    }
+
+    /// Acquires or releases a sub-rectangle region lock for a seat.
+    pub fn acquire_region_lock(
+        &mut self,
+        seat_id: u32,
+        window_id: u64,
+        rect: Rect,
+    ) -> Result<RegionLockAck, ClientError> {
+        self.request_expect(
+            Message::AcquireRegionLock(AcquireRegionLock {
+                seat_id,
+                window_id,
+                rect,
+            }),
+            "RegionLockAck",
+            |msg| match msg {
+                Message::RegionLockAck(ack) => Some(ack),
+                _ => None,
+            },
+        )
     }
 
     /// Submits one atomic input frame and waits for its acknowledgement.

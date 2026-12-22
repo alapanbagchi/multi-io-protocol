@@ -24,6 +24,10 @@ pub struct NamedPipeStream {
     handle: HANDLE,
 }
 
+// SAFETY: A Windows file/pipe HANDLE is process-wide and safe to move between
+// threads when uniquely owned (same invariant as `std::fs::File`).
+unsafe impl Send for NamedPipeStream {}
+
 impl NamedPipeStream {
     /// Connects to an existing named pipe such as `\\.\pipe\mio-daemon-v0`.
     ///

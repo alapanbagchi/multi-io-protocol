@@ -168,27 +168,35 @@ pub fn annotate_window_png(
 
 fn eligible(element: &UiElementInfo, source: &SourceBounds) -> bool {
     let b = element.bounds;
-    let interactive =
-        element.patterns != 0 || !element.name.is_empty() || !element.automation_id.is_empty();
-    if !interactive || b.width < 6 || b.height < 6 {
+    if matches!(
+        element.control_type.as_str(),
+        "Window" | "Document" | "TitleBar"
+    ) {
         return false;
     }
-    let x2 = i64::from(b.x) + i64::from(b.width);
-    let y2 = i64::from(b.y) + i64::from(b.height);
-    let sx2 = i64::from(source.x) + i64::from(source.width);
-    let sy2 = i64::from(source.y) + i64::from(source.height);
-    i64::from(b.x) < sx2
-        && x2 > i64::from(source.x)
-        && i64::from(b.y) < sy2
-        && y2 > i64::from(source.y)
+    let interactive =
+        element.patterns != 0 || !element.name.is_empty() || !element.automation_id.is_empty();
+    let elem_area = u64::from(b.width) * u64::from(b.height);
+    let win_area = u64::from(source.width) * u64::from(source.height);
+    let giant_passive = element.patterns == 0
+        && win_area > 0
+        && elem_area.saturating_mul(5) >= win_area.saturating_mul(4);
+    if !interactive || giant_passive || b.width < 6 || b.height < 6 {
+        return false;
+    }
+    let (bx, by) = (i64::from(b.x), i64::from(b.y));
+    let (sx, sy) = (i64::from(source.x), i64::from(source.y));
+    bx < sx + i64::from(source.width)
+        && bx + i64::from(b.width) > sx
+        && by < sy + i64::from(source.height)
+        && by + i64::from(b.height) > sy
 }
 
 fn nearly_same(a: &Rect, b: &Rect) -> bool {
-    let close = |x: i64, y: i64| (x - y).abs() <= 4;
-    close(i64::from(a.x), i64::from(b.x))
-        && close(i64::from(a.y), i64::from(b.y))
-        && close(i64::from(a.width), i64::from(b.width))
-        && close(i64::from(a.height), i64::from(b.height))
+    (i64::from(a.x) - i64::from(b.x)).abs() <= 4
+        && (i64::from(a.y) - i64::from(b.y)).abs() <= 4
+        && (i64::from(a.width) - i64::from(b.width)).abs() <= 4
+        && (i64::from(a.height) - i64::from(b.height)).abs() <= 4
 }
 
 fn map_bounds(

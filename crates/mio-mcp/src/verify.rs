@@ -3,15 +3,17 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
-use mio_proto::{UiElementInfo, SHARED_DESKTOP_WORKSPACE_ID};
+use mio_proto::{
+    UiElementInfo, MAX_INSPECT_DEPTH, MAX_INSPECT_ELEMENTS, SHARED_DESKTOP_WORKSPACE_ID,
+};
 use serde_json::{json, Value};
 
 use crate::image_ops;
 use crate::server::McpServer;
 use crate::tools::{optional_bool, optional_u32, optional_u64};
 
-const VERIFY_MAX_DEPTH: u8 = 6;
-const VERIFY_MAX_ELEMENTS: u16 = 200;
+const VERIFY_MAX_DEPTH: u8 = MAX_INSPECT_DEPTH;
+const VERIFY_MAX_ELEMENTS: u16 = MAX_INSPECT_ELEMENTS;
 const VERIFY_MAX_WIDTH: u32 = 480;
 const VERIFY_PIXEL_THRESHOLD: f32 = 0.1;
 

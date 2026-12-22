@@ -1,5 +1,7 @@
 //! Bounded UI Automation element-tree inspection.
 
+use std::collections::VecDeque;
+
 use mio_proto::{
     Rect, UiElementInfo, UI_PATTERN_INVOKE, UI_PATTERN_SCROLL, UI_PATTERN_SELECT,
     UI_PATTERN_TOGGLE, UI_PATTERN_VALUE,
@@ -25,7 +27,11 @@ use windows::Win32::UI::Accessibility::{
 
 use crate::raii::u64_to_hwnd;
 
-/// Traverses a window's control view up to `max_depth` and `max_elements`.
+const MAX_VISITED_NODES: usize = 4096;
+
+/// Traverses a window's control view in breadth-first document order up to
+/// `max_depth` and `max_elements`, skipping unnamed wrapper containers so
+/// deep browser/Electron DOMs do not starve leaf controls.
 pub(super) fn inspect_window(
     automation: &IUIAutomation,
     hwnd_raw: u64,
@@ -39,12 +45,17 @@ pub(super) fn inspect_window(
     let walker = unsafe { automation.ControlViewWalker() }.map_err(|err| err.message())?;
     let limit = usize::from(max_elements);
     let mut elements = Vec::new();
-    let mut stack = vec![(root, 0u8)];
-    while let Some((element, depth)) = stack.pop() {
-        if elements.len() >= limit {
+    let mut queue = VecDeque::from([(root, 0u8)]);
+    let mut visited = 0usize;
+    while let Some((element, depth)) = queue.pop_front() {
+        if elements.len() >= limit || visited >= MAX_VISITED_NODES {
             break;
         }
-        elements.push(describe_element(&element, depth));
+        visited += 1;
+        let info = describe_element(&element, depth);
+        if depth == 0 || !is_empty_wrapper(&info) {
+            elements.push(info);
+        }
         if depth >= max_depth {
             continue;
         }
@@ -53,11 +64,18 @@ pub(super) fn inspect_window(
         while let Some(node) = child {
             // SAFETY: `walker` and `node` are live UIA interfaces.
             let next = unsafe { walker.GetNextSiblingElement(&node) }.ok();
-            stack.push((node, depth.saturating_add(1)));
+            queue.push_back((node, depth.saturating_add(1)));
             child = next;
         }
     }
     Ok(elements)
+}
+
+fn is_empty_wrapper(info: &UiElementInfo) -> bool {
+    info.name.is_empty()
+        && info.automation_id.is_empty()
+        && info.patterns == 0
+        && matches!(info.control_type.as_str(), "Pane" | "Group" | "Custom")
 }
 
 fn describe_element(element: &IUIAutomationElement, depth: u8) -> UiElementInfo {

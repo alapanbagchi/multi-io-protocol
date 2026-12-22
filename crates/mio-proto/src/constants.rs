@@ -27,10 +27,10 @@ pub const MAX_TEXT_COMMIT_BYTES: usize = 4096;
 pub const MAX_THEME_JSON_BYTES: usize = 8192;
 
 /// Maximum number of UI elements returned by a semantic tree inspection.
-pub const MAX_INSPECT_ELEMENTS: u16 = 256;
+pub const MAX_INSPECT_ELEMENTS: u16 = 512;
 
 /// Maximum accessibility-tree depth explored by a semantic inspection.
-pub const MAX_INSPECT_DEPTH: u8 = 8;
+pub const MAX_INSPECT_DEPTH: u8 = 24;
 
 /// Maximum byte length of a `CaptureFrame` image payload (safely inside
 /// [`MAX_PAYLOAD_LEN`]).

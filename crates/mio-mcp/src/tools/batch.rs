@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Result};
 use mio_client::ClientError;
-use mio_proto::{ErrorCode, SHARED_DESKTOP_WORKSPACE_ID};
+use mio_proto::{ErrorCode, MAX_INSPECT_DEPTH, MAX_INSPECT_ELEMENTS, SHARED_DESKTOP_WORKSPACE_ID};
 use serde_json::{json, Value};
 
 use super::{
@@ -102,7 +102,14 @@ pub(crate) fn run_batch(server: &mut McpServer, args: &Value) -> Result<ToolCall
         .filter(|id| *id != 0)
         .ok_or_else(|| anyhow!("capture_after/annotated_after requires a non-zero window_id"))?;
     if annotated_after {
-        let (mut meta, png) = som::annotate_capture(server, workspace_id, window_id, 1280, 6, 128)?;
+        let (mut meta, png) = som::annotate_capture(
+            server,
+            workspace_id,
+            window_id,
+            1280,
+            MAX_INSPECT_DEPTH,
+            MAX_INSPECT_ELEMENTS,
+        )?;
         merge(&mut meta, &summary);
         return Ok(tool_image_result(meta, &png, "image/png".to_owned()));
     }

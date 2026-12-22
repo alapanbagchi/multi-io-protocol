@@ -2,7 +2,8 @@
 
 use anyhow::{anyhow, bail, Result};
 use mio_proto::{
-    InputOp, MouseButton, Rect, SemanticActionKind, TextCommitMode, SHARED_DESKTOP_WORKSPACE_ID,
+    InputOp, MouseButton, Rect, SemanticActionKind, TextCommitMode, MAX_INSPECT_DEPTH,
+    MAX_INSPECT_ELEMENTS, SHARED_DESKTOP_WORKSPACE_ID,
 };
 use serde_json::{json, Value};
 
@@ -21,8 +22,8 @@ pub(crate) fn capture_annotated(server: &mut McpServer, args: &Value) -> Result<
     let workspace_id = optional_u32(args, "workspace_id", SHARED_DESKTOP_WORKSPACE_ID)?;
     let window_id = required_u64(args, "window_id")?;
     let max_width = optional_u32(args, "max_width", 1280)?;
-    let max_depth = optional_u8(args, "max_depth", 6)?;
-    let max_elements = optional_u16(args, "max_elements", 128)?;
+    let max_depth = optional_u8(args, "max_depth", MAX_INSPECT_DEPTH)?;
+    let max_elements = optional_u16(args, "max_elements", MAX_INSPECT_ELEMENTS)?;
     let (meta, png) = annotate_capture(
         server,
         workspace_id,

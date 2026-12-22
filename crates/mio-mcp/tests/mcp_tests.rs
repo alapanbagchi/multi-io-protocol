@@ -70,13 +70,13 @@ fn ping_returns_empty_result() {
 }
 
 #[test]
-fn tools_list_advertises_seventeen_tools_with_valid_schemas() {
+fn tools_list_advertises_twenty_seven_tools_with_valid_schemas() {
     let responses = drive(&format!("{}\n", request(3, "tools/list")));
     assert_eq!(responses.len(), 1);
     let tools = responses[0]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 27);
 
     let expected = [
         "mio_list_workspaces",
@@ -96,6 +96,16 @@ fn tools_list_advertises_seventeen_tools_with_valid_schemas() {
         "mio_drag",
         "mio_discover_cdp_targets",
         "mio_resume_emergency_stop",
+        "mio_transfer_lease",
+        "mio_acquire_region_lock",
+        "mio_capture_annotated",
+        "mio_act_mark",
+        "mio_click_element",
+        "mio_fill_form",
+        "mio_wait_for_ui",
+        "mio_wait_for_visual_change",
+        "mio_run_batch",
+        "mio_insert_block",
     ];
     let names: Vec<&str> = tools
         .iter()
@@ -125,7 +135,7 @@ fn tools_list_advertises_seventeen_tools_with_valid_schemas() {
             tool["name"]
         );
     }
-    assert_eq!(tool_definitions().len(), 17);
+    assert_eq!(tool_definitions().len(), 27);
 }
 
 #[test]

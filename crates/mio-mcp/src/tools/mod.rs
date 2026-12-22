@@ -1,10 +1,14 @@
 //! Tool handlers and shared JSON argument utilities.
 
+mod actions;
+pub mod batch;
 pub mod capture;
 pub mod input;
 pub mod inspect;
 pub mod seat;
-
+pub mod semantic_ops;
+pub mod som;
+pub mod wait;
 use anyhow::{anyhow, bail, Result};
 use mio_proto::FrameAck;
 use serde_json::{json, Value};
@@ -67,6 +71,16 @@ pub(crate) fn dispatch(server: &mut McpServer, name: &str, args: &Value) -> Resu
         "mio_capture_window" => capture::capture_window(server, args),
         "mio_discover_cdp_targets" => capture::discover_cdp_targets(args),
         "mio_resume_emergency_stop" => json_result(inspect::resume_emergency_stop(server)),
+        "mio_capture_annotated" => som::capture_annotated(server, args),
+        "mio_act_mark" => json_result(som::act_mark(server, args)),
+        "mio_click_element" => json_result(semantic_ops::click_element(server, args)),
+        "mio_fill_form" => json_result(semantic_ops::fill_form(server, args)),
+        "mio_wait_for_ui" => json_result(wait::wait_for_ui(server, args)),
+        "mio_wait_for_visual_change" => wait::wait_for_visual_change(server, args),
+        "mio_run_batch" => batch::run_batch(server, args),
+        "mio_insert_block" => json_result(input::insert_block(server, args)),
+        "mio_transfer_lease" => json_result(seat::transfer_lease(server, args)),
+        "mio_acquire_region_lock" => json_result(seat::acquire_region_lock(server, args)),
         _ => bail!("unknown tool: {name}"),
     }
 }

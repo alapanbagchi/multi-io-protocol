@@ -1,5 +1,6 @@
-//! JSON Schemas for all seventeen MIO agent tools.
+//! JSON Schemas for all twenty-seven MIO agent tools.
 
+mod suite;
 mod tools;
 
 use serde_json::{json, Value};
@@ -29,6 +30,7 @@ fn theme_schema() -> Value {
 pub fn tool_definitions() -> Vec<ToolDef> {
     let mut definitions = tools::base_tools();
     definitions.extend(extra_tools());
+    definitions.extend(suite::suite_tools());
     definitions
 }
 
@@ -112,6 +114,37 @@ fn extra_tools() -> Vec<ToolDef> {
             json!({
                 "type": "object",
                 "properties": {},
+                "additionalProperties": false
+            }),
+        ),
+        tool(
+            "mio_transfer_lease",
+            "Atomically hand an exclusive window lease from one seat to another with zero unleased gap.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "from_seat_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "to_seat_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "window_id": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["from_seat_id", "to_seat_id", "window_id"],
+                "additionalProperties": false
+            }),
+        ),
+        tool(
+            "mio_acquire_region_lock",
+            "Reserve a non-overlapping sub-window rectangle for multi-agent collaboration (width=0 or height=0 releases).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "seat_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "window_id": { "type": "integer", "minimum": 0 },
+                    "x": { "type": "integer" },
+                    "y": { "type": "integer" },
+                    "width": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "height": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 }
+                },
+                "required": ["seat_id", "window_id"],
                 "additionalProperties": false
             }),
         ),

@@ -3,7 +3,7 @@
 **A native, memory-safe, anti-cheat-safe protocol and daemon enabling simultaneous virtual cursors, concurrent typing, and isolated multi-agent desktop control across Windows, Linux, and macOS.**
 
 > **Status:** Windows v0.1 Implemented (10 Rust crates + C ABI + MCP Server)  
-> **Implemented & Tested Today:** Windows 10/11 `mio-daemon`, DirectComposition overlay, tiered UIA/CDP/SyntheticPointer/`PostMessage` delivery, Raw Input human preemption, capture-excluded overlays, window/region capture, CDP discovery, 17-tool MCP server, C ABI, and event-driven SPSC `ShmRing`.  
+> **Implemented & Tested Today:** Windows 10/11 `mio-daemon`, DirectComposition overlay with teleport trails & custom themes, tiered UIA/CDP/SyntheticPointer/`PostMessage`/human-safe bulk-paste delivery, Raw Input human preemption, capture-excluded overlays, window/region & Set-of-Mark annotated capture, CDP discovery, 27-tool agent-native MCP server, C ABI, swarm lease transfer & sub-window region locks, and event-driven SPSC `ShmRing`.  
 > **Future Phases:** Linux/macOS backends, external WHQL-signed `IddCx` virtual-monitor driver, and Windows 11 Agent Workspace OS integration.
 
 ---
@@ -149,9 +149,11 @@ Additional commands: `send-text --window-id <HWND> --text "..."`, `resume-stop`,
 
 ### 4. Connect AI Agents via `mio-mcp`
 
-`mio-mcp` is a native stdio MCP server (protocol `2024-11-05`) exposing 17 tools:
+`mio-mcp` is a native stdio MCP server (protocol `2024-11-05`) exposing 27 agent-native tools:
 
-`mio_list_workspaces`, `mio_list_windows`, `mio_inspect_window`, `mio_create_seat`, `mio_destroy_seat`, `mio_bind_target`, `mio_set_cursor_theme`, `mio_move_and_click`, `mio_scroll`, `mio_drag`, `mio_type_text`, `mio_press_key`, `mio_semantic_action`, `mio_poll_events`, `mio_capture_window`, `mio_discover_cdp_targets`, `mio_resume_emergency_stop`.
+- **Discovery & Observation:** `mio_list_workspaces`, `mio_list_windows`, `mio_inspect_window`, `mio_capture_window`, `mio_capture_annotated` (Set-of-Mark), `mio_discover_cdp_targets`, `mio_poll_events`
+- **Seats, Swarms & Appearance:** `mio_create_seat`, `mio_destroy_seat`, `mio_bind_target`, `mio_transfer_lease`, `mio_acquire_region_lock`, `mio_set_cursor_theme`, `mio_resume_emergency_stop`
+- **Atomic Input & Agent Macros:** `mio_move_and_click`, `mio_scroll`, `mio_drag`, `mio_type_text`, `mio_insert_block`, `mio_press_key`, `mio_semantic_action`, `mio_act_mark`, `mio_click_element`, `mio_fill_form`, `mio_run_batch`, `mio_wait_for_ui`, `mio_wait_for_visual_change`
 
 Example MCP client configuration:
 

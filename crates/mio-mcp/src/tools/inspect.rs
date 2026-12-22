@@ -111,7 +111,7 @@ fn window_json(window: &WindowInfo) -> Value {
     })
 }
 
-fn element_json(element: &UiElementInfo) -> Value {
+pub(crate) fn element_json(element: &UiElementInfo) -> Value {
     json!({
         "automation_id": element.automation_id,
         "name": element.name,

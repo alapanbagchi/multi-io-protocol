@@ -1,15 +1,16 @@
 //! Seat lifecycle, target binding, and overlay tools.
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use mio_proto::{
-    BindTarget, CreateSeat, LeaseMode, OverlayConfig, TargetKind, CAP_ALL,
+    BindTarget, CreateSeat, LeaseMode, OverlayConfig, Rect, TargetKind, CAP_ALL,
     SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK, SHARED_DESKTOP_WORKSPACE_ID,
 };
 use serde_json::{json, Value};
 
 use super::{
     optional_bool, optional_bool_value, optional_str, optional_u32, optional_u32_value,
-    optional_u64, optional_u8, optional_u8_value, parse_hex_color, required_u32, theme_to_json,
+    optional_u64, optional_u8, optional_u8_value, parse_hex_color, required_u32, required_u64,
+    theme_to_json,
 };
 use crate::labels;
 use crate::server::McpServer;
@@ -140,6 +141,63 @@ pub(crate) fn set_cursor_theme(server: &mut McpServer, args: &Value) -> Result<V
         "theme": overlay.theme_json,
         "cursor_style": overlay.cursor_style
     }))
+}
+
+/// `mio_transfer_lease`: atomically hand an exclusive window lease to another seat.
+pub(crate) fn transfer_lease(server: &mut McpServer, args: &Value) -> Result<Value> {
+    let from_seat_id = required_u32(args, "from_seat_id")?;
+    let to_seat_id = required_u32(args, "to_seat_id")?;
+    let window_id = required_u64(args, "window_id")?;
+    let bound = server
+        .client()?
+        .transfer_lease(from_seat_id, to_seat_id, window_id)?;
+    Ok(json!({
+        "from_seat_id": from_seat_id,
+        "to_seat_id": bound.seat_id,
+        "window_id": window_id,
+        "resolved_tier": bound.resolved_tier.as_u8(),
+        "resolved_tier_name": labels::delivery_tier_name(bound.resolved_tier),
+        "granted_caps": bound.granted_caps,
+        "lease_id": bound.lease_id
+    }))
+}
+
+/// `mio_acquire_region_lock`: reserve or release a sub-window pane lock for swarm work.
+pub(crate) fn acquire_region_lock(server: &mut McpServer, args: &Value) -> Result<Value> {
+    let seat_id = required_u32(args, "seat_id")?;
+    let window_id = required_u64(args, "window_id")?;
+    let x = optional_i32(args, "x", 0)?;
+    let y = optional_i32(args, "y", 0)?;
+    let width = optional_u32(args, "width", 0)?;
+    let height = optional_u32(args, "height", 0)?;
+    let ack = server.client()?.acquire_region_lock(
+        seat_id,
+        window_id,
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+    )?;
+    Ok(json!({
+        "seat_id": ack.seat_id,
+        "window_id": ack.window_id,
+        "lock_id": ack.lock_id,
+        "released": ack.lock_id == 0
+    }))
+}
+
+fn optional_i32(args: &Value, key: &str, default: i32) -> Result<i32> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => {
+            let raw = value
+                .as_i64()
+                .ok_or_else(|| anyhow!("argument `{key}` must be an integer"))?;
+            i32::try_from(raw).map_err(|_| anyhow!("argument `{key}` is out of range for i32"))
+        }
+    }
 }
 
 fn theme_arg(args: &Value) -> Result<Option<String>> {

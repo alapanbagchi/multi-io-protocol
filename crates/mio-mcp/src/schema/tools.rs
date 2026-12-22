@@ -124,7 +124,8 @@ pub(super) fn base_tools() -> Vec<ToolDef> {
                     "button": { "type": "string", "enum": ["left", "right", "middle"] },
                     "click": { "type": "boolean" },
                     "double_click": { "type": "boolean" },
-                    "highlight": { "type": "boolean" }
+                    "highlight": { "type": "boolean" },
+                    "verify_effect": { "type": "boolean" }
                 },
                 "required": ["seat_id", "x", "y"],
                 "additionalProperties": false
@@ -138,7 +139,10 @@ pub(super) fn base_tools() -> Vec<ToolDef> {
                 "properties": {
                     "seat_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
                     "text": { "type": "string" },
-                    "replace": { "type": "boolean" }
+                    "replace": { "type": "boolean" },
+                    "workspace_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "window_id": { "type": "integer", "minimum": 0 },
+                    "verify_effect": { "type": "boolean" }
                 },
                 "required": ["seat_id", "text"],
                 "additionalProperties": false
@@ -167,7 +171,10 @@ pub(super) fn base_tools() -> Vec<ToolDef> {
                             { "type": "integer", "minimum": 0, "maximum": 65535 }
                         ],
                         "description": "Modifier names (ctrl, shift, alt, win) or legacy bitmask"
-                    }
+                    },
+                    "workspace_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "window_id": { "type": "integer", "minimum": 0 },
+                    "verify_effect": { "type": "boolean" }
                 },
                 "required": ["seat_id"],
                 "anyOf": [
@@ -188,7 +195,10 @@ pub(super) fn base_tools() -> Vec<ToolDef> {
                         "type": "string",
                         "enum": ["invoke", "focus", "scroll_into_view", "toggle", "select"]
                     },
-                    "locator": { "type": "string" }
+                    "locator": { "type": "string" },
+                    "workspace_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "window_id": { "type": "integer", "minimum": 0 },
+                    "verify_effect": { "type": "boolean" }
                 },
                 "required": ["seat_id", "action"],
                 "additionalProperties": false

@@ -12,6 +12,7 @@ use crate::protocol::{
     error_response, ok_response, tool_error_result, JsonRpcRequest, JsonRpcResponse, ToolCallResult,
 };
 use crate::schema::tool_definitions;
+use crate::som::CachedMark;
 use crate::tools;
 use crate::transport::{self, connect_client, initialize_result};
 
@@ -25,6 +26,8 @@ pub struct McpServer {
     seats: BTreeSet<u32>,
     overlays: HashMap<u32, OverlayConfig>,
     frame_seqs: HashMap<u32, u32>,
+    marks: HashMap<u64, Vec<CachedMark>>,
+    last_marked_window: Option<u64>,
 }
 
 impl McpServer {
@@ -36,6 +39,8 @@ impl McpServer {
             seats: BTreeSet::new(),
             overlays: HashMap::new(),
             frame_seqs: HashMap::new(),
+            marks: HashMap::new(),
+            last_marked_window: None,
         }
     }
 
@@ -56,6 +61,23 @@ impl McpServer {
         self.seats.clear();
         self.overlays.clear();
         self.frame_seqs.clear();
+        self.marks.clear();
+        self.last_marked_window = None;
+    }
+
+    /// Caches Set-of-Mark metadata for a window and remembers it as latest.
+    pub(crate) fn cache_marks(&mut self, window_id: u64, marks: Vec<CachedMark>) {
+        self.marks.insert(window_id, marks);
+        self.last_marked_window = Some(window_id);
+    }
+
+    /// Returns cached Set-of-Mark metadata for a window.
+    pub(crate) fn marks(&self, window_id: u64) -> Option<&[CachedMark]> {
+        self.marks.get(&window_id).map(Vec::as_slice)
+    }
+
+    pub(crate) fn last_marked_window(&self) -> Option<u64> {
+        self.last_marked_window
     }
 
     /// Registers a newly created seat and its initial overlay configuration.

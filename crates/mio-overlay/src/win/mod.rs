@@ -6,6 +6,7 @@ mod geometry;
 mod gpu;
 mod paint;
 mod theme_paint;
+mod trail_paint;
 mod window;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -167,7 +168,11 @@ fn run_overlay_thread(
                 }
                 force_redraw = true;
             }
-            WindowEvent::Tick => {}
+            WindowEvent::Tick => {
+                if state.has_active_animations() {
+                    force_redraw = true;
+                }
+            }
         }
         let pruned = state.prune_expired(Instant::now());
         let generation = state.generation();

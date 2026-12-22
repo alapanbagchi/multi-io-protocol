@@ -1,6 +1,7 @@
 //! Direct2D rendering pass, cursor/badge/annotation sprites, and no-op fallback.
 
 use std::mem::ManuallyDrop;
+use std::time::Instant;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -19,6 +20,7 @@ use super::paint::{
     transparent,
 };
 use super::theme_paint::{draw_badge, draw_theme_arrow};
+use super::trail_paint::draw_teleport_trails;
 use crate::error::OverlayError;
 use crate::model::{
     Annotation, AnnotationKind, CursorStyle, OverlaySnapshot, RgbaColor, SeatCursorState,
@@ -88,6 +90,7 @@ unsafe fn render_snapshot(
         for annotation in &snapshot.annotations {
             draw_annotation(context, resources, annotation)?;
         }
+        draw_teleport_trails(context, resources, &snapshot.trails, Instant::now());
         for cursor in &snapshot.cursors {
             draw_cursor(context, resources, snapshot, cursor)?;
         }

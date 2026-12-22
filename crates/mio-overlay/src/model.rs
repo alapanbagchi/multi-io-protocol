@@ -123,6 +123,27 @@ pub struct Annotation {
     pub expires_at: Instant,
 }
 
+/// A fading teleport trail drawn between a cursor's old and new positions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeleportTrail {
+    /// Seat that performed the teleport.
+    pub seat_id: u32,
+    /// Virtual-desktop X coordinate where the jump started.
+    pub from_x: f32,
+    /// Virtual-desktop Y coordinate where the jump started.
+    pub from_y: f32,
+    /// Virtual-desktop X coordinate where the jump ended.
+    pub to_x: f32,
+    /// Virtual-desktop Y coordinate where the jump ended.
+    pub to_y: f32,
+    /// Accent color copied from the seat config at jump time.
+    pub color: RgbaColor,
+    /// Instant when the trail animation started.
+    pub created_at: Instant,
+    /// Instant after which this trail is considered expired.
+    pub expires_at: Instant,
+}
+
 /// Immutable snapshot rendered by the overlay thread.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OverlaySnapshot {
@@ -134,6 +155,8 @@ pub struct OverlaySnapshot {
     pub cursors: Vec<SeatCursorState>,
     /// Active transient annotations.
     pub annotations: Vec<Annotation>,
+    /// Active fading teleport trails.
+    pub trails: Vec<TeleportTrail>,
     /// Theme used by seats without a per-seat override.
     pub default_theme: CursorTheme,
 }

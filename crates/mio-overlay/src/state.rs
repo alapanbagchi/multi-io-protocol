@@ -7,8 +7,11 @@ use std::time::Instant;
 
 use parking_lot::RwLock;
 
-use crate::model::{Annotation, OverlaySnapshot, SeatCursorState};
+use crate::model::{OverlaySnapshot, SeatCursorState};
 use crate::theme::CursorTheme;
+
+mod annotations;
+mod teleport;
 
 /// Thread-safe publisher of immutable overlay snapshots.
 ///
@@ -58,27 +61,29 @@ impl OverlayStateStore {
     /// Updates a seat's cursor coordinates. Returns `false` if the seat is unknown.
     pub fn update_cursor_pos(&self, seat_id: u32, x: f32, y: f32) -> bool {
         self.mutate(|snapshot| {
-            if let Some(seat) = snapshot.cursors.iter_mut().find(|c| c.seat_id == seat_id) {
-                seat.x = x;
-                seat.y = y;
-                true
-            } else {
-                false
-            }
+            let Some(seat) = snapshot.cursors.iter_mut().find(|c| c.seat_id == seat_id) else {
+                return false;
+            };
+            let now = Instant::now();
+            teleport::maybe_push(&mut snapshot.trails, seat, x, y, now);
+            seat.x = x;
+            seat.y = y;
+            true
         })
     }
 
     /// Atomically updates a seat's position and pressed-buttons mask.
     pub fn update_cursor_state(&self, seat_id: u32, x: f32, y: f32, pressed_buttons: u32) -> bool {
         self.mutate(|snapshot| {
-            if let Some(seat) = snapshot.cursors.iter_mut().find(|c| c.seat_id == seat_id) {
-                seat.x = x;
-                seat.y = y;
-                seat.pressed_buttons = pressed_buttons;
-                true
-            } else {
-                false
-            }
+            let Some(seat) = snapshot.cursors.iter_mut().find(|c| c.seat_id == seat_id) else {
+                return false;
+            };
+            let now = Instant::now();
+            teleport::maybe_push(&mut snapshot.trails, seat, x, y, now);
+            seat.x = x;
+            seat.y = y;
+            seat.pressed_buttons = pressed_buttons;
+            true
         })
     }
 
@@ -112,38 +117,18 @@ impl OverlayStateStore {
         })
     }
 
-    /// Removes a seat cursor and all of that seat's annotations.
+    /// Removes a seat cursor and all of that seat's annotations and trails.
     ///
-    /// Returns `true` if either a cursor or an annotation was removed.
+    /// Returns `true` if a cursor, annotation, or trail was removed.
     pub fn remove_seat(&self, seat_id: u32) -> bool {
         self.mutate(|snapshot| {
-            let cursors_before = snapshot.cursors.len();
+            let before =
+                snapshot.cursors.len() + snapshot.annotations.len() + snapshot.trails.len();
             snapshot.cursors.retain(|c| c.seat_id != seat_id);
-            let annotations_before = snapshot.annotations.len();
             snapshot.annotations.retain(|a| a.seat_id != seat_id);
-            snapshot.cursors.len() != cursors_before
-                || snapshot.annotations.len() != annotations_before
+            snapshot.trails.retain(|t| t.seat_id != seat_id);
+            before != snapshot.cursors.len() + snapshot.annotations.len() + snapshot.trails.len()
         })
-    }
-
-    /// Removes only annotations belonging to `seat_id`, returning how many were removed.
-    pub fn clear_seat_annotations(&self, seat_id: u32) -> usize {
-        let mut removed = 0;
-        self.mutate(|snapshot| {
-            let before = snapshot.annotations.len();
-            snapshot.annotations.retain(|a| a.seat_id != seat_id);
-            removed = before - snapshot.annotations.len();
-            removed > 0
-        });
-        removed
-    }
-
-    /// Adds a transient annotation.
-    pub fn add_annotation(&self, annotation: Annotation) {
-        self.mutate(|snapshot| {
-            snapshot.annotations.push(annotation);
-            true
-        });
     }
 
     /// Removes all annotations and returns how many were removed.
@@ -157,34 +142,15 @@ impl OverlayStateStore {
         removed
     }
 
-    /// Removes annotations whose deadline is at or before `now`.
-    pub fn prune_expired(&self, now: Instant) -> usize {
-        // Fast path: most 60 Hz ticks have nothing to expire and never lock the writer.
-        if !self
-            .snapshot
-            .read()
-            .annotations
-            .iter()
-            .any(|a| a.expires_at <= now)
-        {
-            return 0;
-        }
-        let mut removed = 0;
-        self.mutate(|snapshot| {
-            let before = snapshot.annotations.len();
-            snapshot.annotations.retain(|a| a.expires_at > now);
-            removed = before - snapshot.annotations.len();
-            removed > 0
-        });
-        removed
-    }
-
-    /// Clears every cursor and annotation.
+    /// Clears every cursor, annotation, and teleport trail.
     pub fn clear_all(&self) {
         self.mutate(|snapshot| {
-            let changed = !snapshot.cursors.is_empty() || !snapshot.annotations.is_empty();
+            let changed = !snapshot.cursors.is_empty()
+                || !snapshot.annotations.is_empty()
+                || !snapshot.trails.is_empty();
             snapshot.cursors.clear();
             snapshot.annotations.clear();
+            snapshot.trails.clear();
             changed
         });
     }

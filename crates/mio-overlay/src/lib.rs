@@ -17,7 +17,7 @@ mod win;
 pub use error::OverlayError;
 pub use model::{
     Annotation, AnnotationKind, CursorStyle, OverlaySnapshot, RgbaColor, SeatCursorState,
-    SeatVisualConfig,
+    SeatVisualConfig, TeleportTrail,
 };
 pub use renderer::{NullOverlayRenderer, OverlayRenderer};
 pub use state::OverlayStateStore;

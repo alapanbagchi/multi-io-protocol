@@ -10,6 +10,10 @@ use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomat
 use super::{actions, inspect, UiaCommand};
 use crate::raii::ComMtaGuard;
 
+/// Serializes UIA engine creation because concurrent CUIAutomation
+/// initialization can transiently fail inside `CreateCacheRequest`.
+static INIT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 pub(super) fn worker_main(
     timeout_ms: u32,
     rx: mpsc::Receiver<UiaCommand>,
@@ -21,6 +25,7 @@ pub(super) fn worker_main(
         )));
         return;
     };
+    let init_guard = INIT_LOCK.lock();
     // SAFETY: CoCreateInstance runs on a COM-initialized MTA thread and
     // returns a reference-counted `IUIAutomation`.
     let automation: IUIAutomation =
@@ -37,6 +42,16 @@ pub(super) fn worker_main(
         // SAFETY: Cap the transaction timeout so a hung app cannot stall for 20s.
         let _ = unsafe { automation2.SetTransactionTimeout(timeout_ms) };
     }
+    let cache_request = match inspect::build_cache_request(&automation) {
+        Ok(request) => request,
+        Err(err) => {
+            let _ = init_tx.send(Err(BackendError::Fault(format!(
+                "UIA cache request setup failed: {err}"
+            ))));
+            return;
+        }
+    };
+    drop(init_guard);
     let _ = init_tx.send(Ok(()));
 
     while let Ok(command) = rx.recv() {
@@ -97,6 +112,7 @@ pub(super) fn worker_main(
             } => {
                 let _ = reply.send(inspect::inspect_window(
                     &automation,
+                    &cache_request,
                     hwnd,
                     max_depth,
                     max_elements,

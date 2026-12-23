@@ -1,4 +1,4 @@
-//! Bounded UI Automation element-tree inspection.
+//! Bounded UI Automation element-tree inspection using cached property reads.
 
 use std::collections::VecDeque;
 
@@ -7,42 +7,76 @@ use mio_proto::{
     UI_PATTERN_TOGGLE, UI_PATTERN_VALUE,
 };
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CalendarControlTypeId,
-    UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_CustomControlTypeId,
-    UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-    UIA_GroupControlTypeId, UIA_HeaderControlTypeId, UIA_HeaderItemControlTypeId,
-    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_IsInvokePatternAvailablePropertyId,
+    AutomationElementMode_Full, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition,
+    IUIAutomationElement, IUIAutomationElementArray, TreeScope, TreeScope_Children,
+    TreeScope_Element, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_IsInvokePatternAvailablePropertyId,
     UIA_IsScrollPatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
     UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_PaneControlTypeId,
-    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_ScrollBarControlTypeId,
-    UIA_SeparatorControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
-    UIA_SplitButtonControlTypeId, UIA_StatusBarControlTypeId, UIA_TabControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
-    UIA_ThumbControlTypeId, UIA_TitleBarControlTypeId, UIA_ToolBarControlTypeId,
-    UIA_ToolTipControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
-    UIA_WindowControlTypeId, UIA_PROPERTY_ID,
+    UIA_NamePropertyId, UIA_PROPERTY_ID,
 };
 
+use super::control_types::control_type_name;
 use crate::raii::u64_to_hwnd;
 
 const MAX_VISITED_NODES: usize = 4096;
+
+const CACHED_PROPERTIES: [UIA_PROPERTY_ID; 9] = [
+    UIA_AutomationIdPropertyId,
+    UIA_NamePropertyId,
+    UIA_ControlTypePropertyId,
+    UIA_BoundingRectanglePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId,
+    UIA_IsScrollPatternAvailablePropertyId,
+];
+
+/// Builds a reusable full-mode cache request for control-view element and
+/// immediate-child properties, so inspection avoids per-property COM calls.
+pub(super) fn build_cache_request(
+    automation: &IUIAutomation,
+) -> std::result::Result<IUIAutomationCacheRequest, String> {
+    // SAFETY: `automation` is a live interface pointer.
+    let request = unsafe { automation.CreateCacheRequest() }
+        .map_err(|err| format!("CreateCacheRequest: {err}"))?;
+    // SAFETY: `automation` is a live interface pointer.
+    let condition: IUIAutomationCondition = unsafe { automation.ControlViewCondition() }
+        .map_err(|err| format!("ControlViewCondition: {err}"))?;
+    let scope = TreeScope(TreeScope_Element.0 | TreeScope_Children.0);
+    // SAFETY: `request` and `condition` are live COM interfaces.
+    unsafe {
+        request.SetTreeScope(scope).map_err(|err| err.message())?;
+        request
+            .SetTreeFilter(&condition)
+            .map_err(|err| format!("SetTreeFilter: {err}"))?;
+        request
+            .SetAutomationElementMode(AutomationElementMode_Full)
+            .map_err(|err| format!("SetAutomationElementMode: {err}"))?;
+        for property in CACHED_PROPERTIES {
+            request
+                .AddProperty(property)
+                .map_err(|err| format!("AddProperty {:?}: {err}", property))?;
+        }
+    }
+    Ok(request)
+}
 
 /// Traverses a window's control view in breadth-first document order up to
 /// `max_depth` and `max_elements`, skipping unnamed wrapper containers so
 /// deep browser/Electron DOMs do not starve leaf controls.
 pub(super) fn inspect_window(
     automation: &IUIAutomation,
+    cache_request: &IUIAutomationCacheRequest,
     hwnd_raw: u64,
     max_depth: u8,
     max_elements: u16,
 ) -> std::result::Result<Vec<UiElementInfo>, String> {
     let hwnd = u64_to_hwnd(hwnd_raw).ok_or_else(|| "invalid window handle".to_owned())?;
-    // SAFETY: `automation` and `hwnd` are live, valid handles for this call.
-    let root = unsafe { automation.ElementFromHandle(hwnd) }.map_err(|err| err.message())?;
-    // SAFETY: `automation` is a live interface pointer.
-    let walker = unsafe { automation.ControlViewWalker() }.map_err(|err| err.message())?;
+    // SAFETY: `automation`, `cache_request`, and `hwnd` are valid for this call.
+    let root = unsafe { automation.ElementFromHandleBuildCache(hwnd, cache_request) }
+        .map_err(|err| err.message())?;
     let limit = usize::from(max_elements);
     let mut elements = Vec::new();
     let mut queue = VecDeque::from([(root, 0u8)]);
@@ -52,23 +86,60 @@ pub(super) fn inspect_window(
             break;
         }
         visited += 1;
-        let info = describe_element(&element, depth);
+        let info = describe_cached_element(&element, depth);
+        let expand = depth < max_depth && !is_leaf_control_type(&info.control_type);
         if depth == 0 || !is_empty_wrapper(&info) {
             elements.push(info);
         }
-        if depth >= max_depth {
-            continue;
-        }
-        // SAFETY: `walker` and `element` are live UIA interfaces.
-        let mut child = unsafe { walker.GetFirstChildElement(&element) }.ok();
-        while let Some(node) = child {
-            // SAFETY: `walker` and `node` are live UIA interfaces.
-            let next = unsafe { walker.GetNextSiblingElement(&node) }.ok();
-            queue.push_back((node, depth.saturating_add(1)));
-            child = next;
+        if expand {
+            enqueue_children(&element, cache_request, depth, &mut queue);
         }
     }
     Ok(elements)
+}
+
+fn enqueue_children(
+    element: &IUIAutomationElement,
+    cache_request: &IUIAutomationCacheRequest,
+    depth: u8,
+    queue: &mut VecDeque<(IUIAutomationElement, u8)>,
+) {
+    let children = if depth == 0 {
+        // Root cache was populated by ElementFromHandleBuildCache.
+        // SAFETY: `element` is a live cached UIA element.
+        unsafe { element.GetCachedChildren() }
+    } else {
+        // SAFETY: `element` and `cache_request` are live UIA interfaces.
+        let updated = unsafe { element.BuildUpdatedCache(cache_request) };
+        let Ok(updated) = updated else {
+            return;
+        };
+        // SAFETY: `updated` is a live cached UIA element.
+        unsafe { updated.GetCachedChildren() }
+    };
+    if let Ok(children) = children {
+        push_cached_children(&children, depth, queue);
+    }
+}
+
+fn push_cached_children(
+    children: &IUIAutomationElementArray,
+    depth: u8,
+    queue: &mut VecDeque<(IUIAutomationElement, u8)>,
+) {
+    // SAFETY: `children` is a live cached UIA element array.
+    let count = unsafe { children.Length() }.unwrap_or(0).max(0);
+    let next_depth = depth.saturating_add(1);
+    for index in 0..count {
+        // SAFETY: `children` is live and `index` is within its reported length.
+        if let Ok(child) = unsafe { children.GetElement(index) } {
+            queue.push_back((child, next_depth));
+        }
+    }
+}
+
+fn is_leaf_control_type(control_type: &str) -> bool {
+    matches!(control_type, "Text" | "Image" | "Separator")
 }
 
 fn is_empty_wrapper(info: &UiElementInfo) -> bool {
@@ -78,21 +149,21 @@ fn is_empty_wrapper(info: &UiElementInfo) -> bool {
         && matches!(info.control_type.as_str(), "Pane" | "Group" | "Custom")
 }
 
-fn describe_element(element: &IUIAutomationElement, depth: u8) -> UiElementInfo {
-    // SAFETY: `element` is a live UIA element.
-    let automation_id = unsafe { element.CurrentAutomationId() }
+fn describe_cached_element(element: &IUIAutomationElement, depth: u8) -> UiElementInfo {
+    // SAFETY: `element` is a live cached UIA element.
+    let automation_id = unsafe { element.CachedAutomationId() }
         .map(|value| value.to_string())
         .unwrap_or_default();
-    // SAFETY: `element` is a live UIA element.
-    let name = unsafe { element.CurrentName() }
+    // SAFETY: `element` is a live cached UIA element.
+    let name = unsafe { element.CachedName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
-    // SAFETY: `element` is a live UIA element.
-    let control_type = unsafe { element.CurrentControlType() }
+    // SAFETY: `element` is a live cached UIA element.
+    let control_type = unsafe { element.CachedControlType() }
         .map(|id| control_type_name(id.0).to_owned())
         .unwrap_or_default();
-    // SAFETY: `element` is a live UIA element.
-    let bounds = unsafe { element.CurrentBoundingRectangle() }
+    // SAFETY: `element` is a live cached UIA element.
+    let bounds = unsafe { element.CachedBoundingRectangle() }
         .map(|rect| Rect {
             x: rect.left,
             y: rect.top,
@@ -105,81 +176,35 @@ fn describe_element(element: &IUIAutomationElement, depth: u8) -> UiElementInfo 
         name,
         control_type,
         bounds,
-        patterns: probe_patterns(element),
+        patterns: cached_patterns(element),
         depth,
     }
 }
 
-fn probe_patterns(element: &IUIAutomationElement) -> u32 {
+fn cached_patterns(element: &IUIAutomationElement) -> u32 {
     let mut patterns = 0u32;
-    if has_pattern(element, UIA_IsInvokePatternAvailablePropertyId) {
+    if cached_bool(element, UIA_IsInvokePatternAvailablePropertyId) {
         patterns |= UI_PATTERN_INVOKE;
     }
-    if has_pattern(element, UIA_IsValuePatternAvailablePropertyId) {
+    if cached_bool(element, UIA_IsValuePatternAvailablePropertyId) {
         patterns |= UI_PATTERN_VALUE;
     }
-    if has_pattern(element, UIA_IsTogglePatternAvailablePropertyId) {
+    if cached_bool(element, UIA_IsTogglePatternAvailablePropertyId) {
         patterns |= UI_PATTERN_TOGGLE;
     }
-    if has_pattern(element, UIA_IsSelectionItemPatternAvailablePropertyId) {
+    if cached_bool(element, UIA_IsSelectionItemPatternAvailablePropertyId) {
         patterns |= UI_PATTERN_SELECT;
     }
-    if has_pattern(element, UIA_IsScrollPatternAvailablePropertyId) {
+    if cached_bool(element, UIA_IsScrollPatternAvailablePropertyId) {
         patterns |= UI_PATTERN_SCROLL;
     }
     patterns
 }
 
-fn has_pattern(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> bool {
-    // SAFETY: `element` is a live UIA element and `property` is a documented id.
-    unsafe { element.GetCurrentPropertyValue(property) }
+fn cached_bool(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> bool {
+    // SAFETY: `element` is a live cached UIA element and `property` was cached.
+    unsafe { element.GetCachedPropertyValue(property) }
         .ok()
         .and_then(|value| bool::try_from(&value).ok())
         .unwrap_or(false)
-}
-
-fn control_type_name(id: i32) -> &'static str {
-    // UIA control type ids are stable documented constants.
-    let id = windows::Win32::UI::Accessibility::UIA_CONTROLTYPE_ID(id);
-    match id {
-        x if x == UIA_ButtonControlTypeId => "Button",
-        x if x == UIA_CalendarControlTypeId => "Calendar",
-        x if x == UIA_CheckBoxControlTypeId => "CheckBox",
-        x if x == UIA_ComboBoxControlTypeId => "ComboBox",
-        x if x == UIA_EditControlTypeId => "Edit",
-        x if x == UIA_HyperlinkControlTypeId => "Hyperlink",
-        x if x == UIA_ImageControlTypeId => "Image",
-        x if x == UIA_ListItemControlTypeId => "ListItem",
-        x if x == UIA_ListControlTypeId => "List",
-        x if x == UIA_MenuControlTypeId => "Menu",
-        x if x == UIA_MenuBarControlTypeId => "MenuBar",
-        x if x == UIA_MenuItemControlTypeId => "MenuItem",
-        x if x == UIA_ProgressBarControlTypeId => "ProgressBar",
-        x if x == UIA_RadioButtonControlTypeId => "RadioButton",
-        x if x == UIA_ScrollBarControlTypeId => "ScrollBar",
-        x if x == UIA_SliderControlTypeId => "Slider",
-        x if x == UIA_SpinnerControlTypeId => "Spinner",
-        x if x == UIA_StatusBarControlTypeId => "StatusBar",
-        x if x == UIA_TabControlTypeId => "Tab",
-        x if x == UIA_TabItemControlTypeId => "TabItem",
-        x if x == UIA_TextControlTypeId => "Text",
-        x if x == UIA_ToolBarControlTypeId => "ToolBar",
-        x if x == UIA_ToolTipControlTypeId => "ToolTip",
-        x if x == UIA_TreeControlTypeId => "Tree",
-        x if x == UIA_TreeItemControlTypeId => "TreeItem",
-        x if x == UIA_CustomControlTypeId => "Custom",
-        x if x == UIA_GroupControlTypeId => "Group",
-        x if x == UIA_ThumbControlTypeId => "Thumb",
-        x if x == UIA_DataItemControlTypeId => "DataItem",
-        x if x == UIA_DocumentControlTypeId => "Document",
-        x if x == UIA_SplitButtonControlTypeId => "SplitButton",
-        x if x == UIA_WindowControlTypeId => "Window",
-        x if x == UIA_PaneControlTypeId => "Pane",
-        x if x == UIA_HeaderControlTypeId => "Header",
-        x if x == UIA_HeaderItemControlTypeId => "HeaderItem",
-        x if x == UIA_TableControlTypeId => "Table",
-        x if x == UIA_SeparatorControlTypeId => "Separator",
-        x if x == UIA_TitleBarControlTypeId => "TitleBar",
-        _ => "Unknown",
-    }
 }

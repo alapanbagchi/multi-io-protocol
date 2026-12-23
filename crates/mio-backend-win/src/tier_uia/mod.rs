@@ -6,6 +6,7 @@
 #![cfg(windows)]
 
 mod actions;
+mod control_types;
 mod inspect;
 mod locator;
 mod worker;

@@ -549,3 +549,168 @@ fn isolated_session_workspace_lifecycle() {
         .any(|workspace| workspace.workspace_id == created.workspace_id));
     assert!(backend.destroy_workspace(created.workspace_id).is_err());
 }
+
+#[cfg(windows)]
+#[test]
+fn inspect_window_uses_cached_properties_on_live_win32_window() {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use mio_proto::{UI_PATTERN_INVOKE, UI_PATTERN_VALUE};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+        PostMessageW, PostQuitMessage, RegisterClassExW, ShowWindow, TranslateMessage,
+        ES_AUTOHSCROLL, HMENU, MSG, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WNDCLASSEXW, WS_CHILD, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+
+    static NEXT_CLASS_ID: AtomicU64 = AtomicU64::new(1);
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_CLOSE {
+            // SAFETY: This fixture owns `hwnd` on its message-loop thread.
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+                PostQuitMessage(0);
+            }
+            return LRESULT(0);
+        }
+        // SAFETY: Default handling for messages this fixture does not consume.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    let (tx, rx) = std::sync::mpsc::channel::<u64>();
+    let pump = thread::spawn(move || {
+        let id = NEXT_CLASS_ID.fetch_add(1, Ordering::Relaxed);
+        let class_name = wide(&format!("MioInspectCacheFixture{id}"));
+        let title = wide("Mio Cached Inspect Fixture");
+        let button_class = wide("BUTTON");
+        let button_text = wide("Press Me");
+        let module = unsafe { GetModuleHandleW(PCWSTR::null()) }.expect("module handle");
+        let instance = HINSTANCE(module.0);
+        let class = WNDCLASSEXW {
+            cbSize: u32::try_from(size_of::<WNDCLASSEXW>()).expect("size fits u32"),
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: instance,
+            lpszClassName: PCWSTR::from_raw(class_name.as_ptr()),
+            ..Default::default()
+        };
+        assert_ne!(unsafe { RegisterClassExW(&class) }, 0, "RegisterClassExW");
+        // SAFETY: Pointers refer to live UTF-16 buffers for this call.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                PCWSTR::from_raw(class_name.as_ptr()),
+                PCWSTR::from_raw(title.as_ptr()),
+                WS_OVERLAPPEDWINDOW,
+                40,
+                40,
+                360,
+                240,
+                None::<&HWND>,
+                None::<&HMENU>,
+                instance,
+                None::<*const c_void>,
+            )
+        }
+        .expect("CreateWindowExW parent");
+        let button_style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
+        // SAFETY: `hwnd` is a live parent window and pointers are valid.
+        let _button = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR::from_raw(button_class.as_ptr()),
+                PCWSTR::from_raw(button_text.as_ptr()),
+                button_style,
+                20,
+                20,
+                120,
+                40,
+                Some(&hwnd),
+                None::<&HMENU>,
+                instance,
+                None::<*const c_void>,
+            )
+        }
+        .expect("CreateWindowExW button");
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        tx.send(hwnd.0 as usize as u64).expect("send hwnd");
+        let mut msg = MSG::default();
+        loop {
+            // SAFETY: `msg` is a valid out pointer on the owning thread.
+            let result = unsafe { GetMessageW(&mut msg, HWND::default(), 0, 0) };
+            if result.0 <= 0 {
+                break;
+            }
+            // SAFETY: `msg` was filled by GetMessageW.
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+
+    let hwnd = rx.recv().expect("fixture window handle");
+    let backend =
+        WindowsBackend::new(WindowsBackendConfig::default()).expect("backend initializes");
+    let started = Instant::now();
+    let elements = backend
+        .inspect_window(SHARED_DESKTOP_WORKSPACE_ID, hwnd, 4, 64)
+        .expect("cached inspect succeeds");
+    let elapsed = started.elapsed();
+
+    assert!(!elements.is_empty(), "inspection includes root element");
+    let root = &elements[0];
+    assert_eq!(root.depth, 0);
+    assert_eq!(root.name, "Mio Cached Inspect Fixture");
+    assert!(root.bounds.width > 0 && root.bounds.height > 0);
+    let button = elements
+        .iter()
+        .find(|element| element.name == "Press Me")
+        .expect("cached child button is present");
+    assert_eq!(button.depth, 1);
+    assert_eq!(button.control_type, "Button");
+    assert_ne!(button.patterns & UI_PATTERN_INVOKE, 0);
+    assert_eq!(button.patterns & UI_PATTERN_VALUE, 0);
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "cached inspect took too long: {elapsed:?}"
+    );
+
+    let shallow = backend
+        .inspect_window(SHARED_DESKTOP_WORKSPACE_ID, hwnd, 0, 64)
+        .expect("depth-zero inspect succeeds");
+    assert_eq!(shallow.len(), 1);
+    assert_eq!(shallow[0].depth, 0);
+
+    let bounded = backend
+        .inspect_window(SHARED_DESKTOP_WORKSPACE_ID, hwnd, 4, 1)
+        .expect("element-limit inspect succeeds");
+    assert_eq!(bounded.len(), 1);
+
+    // SAFETY: `hwnd` is the fixture window; WM_CLOSE destroys it on its thread.
+    let _ = unsafe {
+        PostMessageW(
+            HWND(hwnd as usize as *mut c_void),
+            WM_CLOSE,
+            WPARAM(0),
+            LPARAM(0),
+        )
+    };
+    pump.join().expect("fixture message loop exits");
+}

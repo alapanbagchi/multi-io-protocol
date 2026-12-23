@@ -349,7 +349,10 @@ fn input_op_strategy() -> impl Strategy<Value = InputOp> {
         (any::<u32>(), finite_f32(), finite_f32())
             .prop_map(|(region_id, x, y)| InputOp::PointerMoveAbs { region_id, x, y }),
         (finite_f32(), finite_f32()).prop_map(|(dx, dy)| InputOp::PointerMoveRel { dx, dy }),
-        (mouse_button(), key_state())
+        (
+            mouse_button(),
+            prop_oneof![Just(KeyState::Up), Just(KeyState::Down)],
+        )
             .prop_map(|(button, state)| InputOp::PointerButton { button, state }),
         (finite_f32(), finite_f32(), scroll_unit())
             .prop_map(|(dx, dy, unit)| InputOp::PointerScroll { dx, dy, unit }),
@@ -1435,5 +1438,155 @@ fn capture_limits_enforced() {
             len: MAX_CAPTURE_BYTES + 1,
             max: MAX_CAPTURE_BYTES,
         })
+    );
+}
+
+#[test]
+fn pointer_button_repeat_is_rejected() {
+    let frame = InputFrame {
+        seat_id: 1,
+        frame_seq: 1,
+        ops: vec![InputOp::PointerButton {
+            button: MouseButton::Left,
+            state: KeyState::Repeat,
+        }],
+    };
+    let expected_err = ProtoError::InvalidEnumValue {
+        field: "pointer_button_state",
+        value: 2,
+    };
+    assert_eq!(frame.validate(), Err(expected_err.clone()));
+    assert_eq!(
+        encode_message(&Message::SubmitFrame(SubmitFrame { frame })),
+        Err(expected_err.clone())
+    );
+
+    // Raw wire bytes with PointerButton + KeyState::Repeat (2) must fail decode_op.
+    let mut raw = mio_proto::codec::ByteWriter::new();
+    raw.write_u32(1); // seat_id
+    raw.write_u32(1); // frame_seq
+    raw.write_u32(1); // op count
+    raw.write_u8(0x03); // OP_TAG_POINTER_BUTTON
+    raw.write_u16(MouseButton::Left.as_u16());
+    raw.write_u8(KeyState::Repeat.as_u8());
+    assert_eq!(
+        decode_message(OP_SUBMIT_FRAME, &raw.into_bytes()),
+        Err(expected_err)
+    );
+}
+
+#[test]
+fn shm_input_record_to_input_op_validates_floats_and_enums() {
+    let abs = ShmInputRecord {
+        op_tag: SHM_OP_POINTER_MOVE_ABS,
+        region_id: 2,
+        x: 10.5,
+        y: 20.5,
+        ..ShmInputRecord::default()
+    };
+    assert_eq!(
+        abs.to_input_op(),
+        Some(InputOp::PointerMoveAbs {
+            region_id: 2,
+            x: 10.5,
+            y: 20.5,
+        })
+    );
+    assert_eq!(ShmInputRecord { x: f32::NAN, ..abs }.to_input_op(), None);
+
+    let rel = ShmInputRecord {
+        op_tag: SHM_OP_POINTER_MOVE_REL,
+        x: -3.0,
+        y: 4.0,
+        ..ShmInputRecord::default()
+    };
+    assert_eq!(
+        rel.to_input_op(),
+        Some(InputOp::PointerMoveRel { dx: -3.0, dy: 4.0 })
+    );
+    assert_eq!(
+        ShmInputRecord {
+            y: f32::INFINITY,
+            ..rel
+        }
+        .to_input_op(),
+        None
+    );
+
+    let btn_down = ShmInputRecord {
+        op_tag: SHM_OP_POINTER_BUTTON,
+        flags: MouseButton::Right.as_u16() | 0x0100,
+        ..ShmInputRecord::default()
+    };
+    assert_eq!(
+        btn_down.to_input_op(),
+        Some(InputOp::PointerButton {
+            button: MouseButton::Right,
+            state: KeyState::Down,
+        })
+    );
+    assert_eq!(
+        ShmInputRecord {
+            op_tag: SHM_OP_POINTER_BUTTON,
+            flags: 0x00FF,
+            ..ShmInputRecord::default()
+        }
+        .to_input_op(),
+        None
+    );
+
+    let scroll = ShmInputRecord {
+        op_tag: SHM_OP_POINTER_SCROLL,
+        flags: u16::from(ScrollUnit::Pixels.as_u8()),
+        dx: 1.0,
+        dy: -2.0,
+        ..ShmInputRecord::default()
+    };
+    assert_eq!(
+        scroll.to_input_op(),
+        Some(InputOp::PointerScroll {
+            dx: 1.0,
+            dy: -2.0,
+            unit: ScrollUnit::Pixels,
+        })
+    );
+    assert_eq!(
+        ShmInputRecord {
+            flags: 0x0099,
+            ..scroll
+        }
+        .to_input_op(),
+        None
+    );
+    assert_eq!(
+        ShmInputRecord {
+            dx: f32::NEG_INFINITY,
+            ..scroll
+        }
+        .to_input_op(),
+        None
+    );
+
+    let key = ShmInputRecord {
+        op_tag: SHM_OP_KEY_EVENT,
+        region_id: HID_KEY_A,
+        flags: u16::from(KeyState::Down.as_u8()) | (HID_MOD_LCTRL << 8),
+        ..ShmInputRecord::default()
+    };
+    assert_eq!(
+        key.to_input_op(),
+        Some(InputOp::KeyEvent {
+            usage: HID_KEY_A,
+            state: KeyState::Down,
+            modifiers: HID_MOD_LCTRL,
+        })
+    );
+    assert_eq!(
+        ShmInputRecord {
+            op_tag: 99,
+            ..ShmInputRecord::default()
+        }
+        .to_input_op(),
+        None
     );
 }

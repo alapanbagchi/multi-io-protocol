@@ -20,5 +20,5 @@ pub use header::MessageHeader;
 pub use hid::*;
 pub use input::*;
 pub use messages::*;
-pub use shm::ShmInputRecord;
+pub use shm::*;
 pub use types::*;

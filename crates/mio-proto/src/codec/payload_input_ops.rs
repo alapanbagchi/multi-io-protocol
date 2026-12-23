@@ -127,6 +127,9 @@ pub(crate) fn decode_op(r: &mut ByteReader<'_>) -> Result<InputOp, ProtoError> {
             let raw_state = r.read_u8()?;
             let state =
                 KeyState::from_u8(raw_state).ok_or_else(|| invalid_enum("key_state", raw_state))?;
+            if matches!(state, KeyState::Repeat) {
+                return Err(invalid_enum("pointer_button_state", raw_state));
+            }
             Ok(InputOp::PointerButton { button, state })
         }
         OP_TAG_POINTER_SCROLL => {

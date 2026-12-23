@@ -4,6 +4,8 @@
 //! the agent (producer) to the daemon (consumer). Control operations always
 //! remain on the control plane.
 
+use crate::input::{InputOp, KeyState, MouseButton, ScrollUnit};
+
 /// Fixed 64-byte record for the negotiated SPSC shared-memory ring.
 ///
 /// Fields are laid out for cache-line isolation: each record occupies exactly
@@ -90,3 +92,71 @@ pub const SHM_OP_POINTER_BUTTON: u16 = 3;
 pub const SHM_OP_POINTER_SCROLL: u16 = 4;
 /// Shared-memory record op tag: keyboard event.
 pub const SHM_OP_KEY_EVENT: u16 = 6;
+
+impl ShmInputRecord {
+    /// Converts this shared-memory record into a protocol [`InputOp`].
+    ///
+    /// Returns `None` if `op_tag` is unknown, any coordinate/delta float is
+    /// non-finite, or an encoded enum value is invalid.
+    ///
+    /// Flag bit layouts:
+    /// - `SHM_OP_POINTER_BUTTON`: low byte = [`MouseButton`] code, bit `0x0100`
+    ///   = pressed (`KeyState::Down` if set, `KeyState::Up` if clear).
+    /// - `SHM_OP_POINTER_SCROLL`: low byte = [`ScrollUnit`] code.
+    /// - `SHM_OP_KEY_EVENT`: low byte = [`KeyState`] code, high byte
+    ///   (`(flags >> 8) & 0xff`) = 8-bit USB HID modifier mask.
+    #[must_use]
+    pub fn to_input_op(&self) -> Option<InputOp> {
+        match self.op_tag {
+            SHM_OP_POINTER_MOVE_ABS => {
+                if !self.x.is_finite() || !self.y.is_finite() {
+                    return None;
+                }
+                Some(InputOp::PointerMoveAbs {
+                    region_id: self.region_id,
+                    x: self.x,
+                    y: self.y,
+                })
+            }
+            SHM_OP_POINTER_MOVE_REL => {
+                if !self.x.is_finite() || !self.y.is_finite() {
+                    return None;
+                }
+                Some(InputOp::PointerMoveRel {
+                    dx: self.x,
+                    dy: self.y,
+                })
+            }
+            SHM_OP_POINTER_BUTTON => {
+                let button = MouseButton::from_u16(self.flags & 0x00ff)?;
+                let state = if self.flags & 0x0100 != 0 {
+                    KeyState::Down
+                } else {
+                    KeyState::Up
+                };
+                Some(InputOp::PointerButton { button, state })
+            }
+            SHM_OP_POINTER_SCROLL => {
+                if !self.dx.is_finite() || !self.dy.is_finite() {
+                    return None;
+                }
+                let unit = ScrollUnit::from_u8((self.flags & 0xff) as u8)?;
+                Some(InputOp::PointerScroll {
+                    dx: self.dx,
+                    dy: self.dy,
+                    unit,
+                })
+            }
+            SHM_OP_KEY_EVENT => {
+                let state = KeyState::from_u8((self.flags & 0xff) as u8)?;
+                let modifiers = (self.flags >> 8) & 0xff;
+                Some(InputOp::KeyEvent {
+                    usage: self.region_id,
+                    state,
+                    modifiers,
+                })
+            }
+            _ => None,
+        }
+    }
+}

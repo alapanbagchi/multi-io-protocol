@@ -135,6 +135,15 @@ impl InputFrame {
                         });
                     }
                 }
+                InputOp::PointerButton {
+                    state: KeyState::Repeat,
+                    ..
+                } => {
+                    return Err(ProtoError::InvalidEnumValue {
+                        field: "pointer_button_state",
+                        value: u64::from(KeyState::Repeat.as_u8()),
+                    });
+                }
                 InputOp::PointerButton { .. }
                 | InputOp::KeyEvent { .. }
                 | InputOp::SemanticAction { .. } => {}

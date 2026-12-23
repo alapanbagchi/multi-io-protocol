@@ -120,7 +120,7 @@ pub struct OverlayConfig {
     pub cursor_style: u8,
     /// Short badge text displayed beside the cursor.
     pub badge_text: String,
-    /// Optional cursor theme preset name (e.g. `"figma-dart"`, `"classic-os"`, `"dark-core"`) or JSON theme specification. Empty string uses the daemon default.
+    /// Optional cursor theme preset name (e.g. `"dart"`, `"classic-arrow"`, `"modern-arrow"`, `"dark-core"`) or JSON theme specification. Empty string uses the daemon default.
     pub theme_json: String,
 }
 

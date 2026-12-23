@@ -9,14 +9,12 @@ pub mod seat;
 pub mod semantic_ops;
 pub mod som;
 pub mod wait;
-use anyhow::{anyhow, bail, Result};
-use mio_proto::FrameAck;
-use serde_json::{json, Value};
-
 use crate::labels;
 use crate::protocol::{tool_json_result, ToolCallResult};
 use crate::server::McpServer;
-
+use anyhow::{anyhow, bail, Result};
+use mio_proto::FrameAck;
+use serde_json::{json, Value};
 /// Parses `#RRGGBB` or `#RRGGBBAA` into packed `0xRRGGBBAA` RGBA.
 pub fn parse_hex_color(input: &str) -> Result<u32> {
     let hex = input

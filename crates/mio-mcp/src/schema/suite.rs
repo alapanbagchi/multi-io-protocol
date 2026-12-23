@@ -17,6 +17,10 @@ fn bool_prop() -> Value {
     json!({ "type": "boolean" })
 }
 
+fn verify_mode_prop() -> Value {
+    json!({ "type": "string", "enum": ["full", "uia"] })
+}
+
 pub(super) fn suite_tools() -> Vec<ToolDef> {
     vec![
         tool(
@@ -52,7 +56,8 @@ pub(super) fn suite_tools() -> Vec<ToolDef> {
                     "text": { "type": "string" },
                     "replace": bool_prop(),
                     "highlight": bool_prop(),
-                    "verify_effect": bool_prop()
+                    "verify_effect": bool_prop(),
+                    "verify_mode": verify_mode_prop()
                 },
                 "required": ["seat_id", "mark_id"],
                 "additionalProperties": false
@@ -72,7 +77,8 @@ pub(super) fn suite_tools() -> Vec<ToolDef> {
                     "double_click": bool_prop(),
                     "prefer_invoke": bool_prop(),
                     "highlight": bool_prop(),
-                    "verify_effect": bool_prop()
+                    "verify_effect": bool_prop(),
+                    "verify_mode": verify_mode_prop()
                 },
                 "required": ["seat_id", "window_id", "locator"],
                 "additionalProperties": false
@@ -103,7 +109,8 @@ pub(super) fn suite_tools() -> Vec<ToolDef> {
                         }
                     },
                     "submit_locator": { "type": "string" },
-                    "verify_effect": bool_prop()
+                    "verify_effect": bool_prop(),
+                    "verify_mode": verify_mode_prop()
                 },
                 "required": ["seat_id", "window_id", "fields"],
                 "additionalProperties": false
@@ -166,7 +173,9 @@ pub(super) fn suite_tools() -> Vec<ToolDef> {
                     },
                     "stop_on_error": bool_prop(),
                     "capture_after": bool_prop(),
-                    "annotated_after": bool_prop()
+                    "annotated_after": bool_prop(),
+                    "verify_effect": bool_prop(),
+                    "verify_mode": verify_mode_prop()
                 },
                 "required": ["seat_id", "steps"],
                 "additionalProperties": false

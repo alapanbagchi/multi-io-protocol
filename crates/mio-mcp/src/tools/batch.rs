@@ -12,6 +12,7 @@ use super::{
 };
 use crate::protocol::{tool_image_result, tool_json_result, ToolCallResult};
 use crate::server::McpServer;
+use crate::verify;
 
 const MAX_BATCH_STEPS: usize = 32;
 
@@ -33,6 +34,7 @@ pub(crate) fn run_batch(server: &mut McpServer, args: &Value) -> Result<ToolCall
     let stop_on_error = optional_bool(args, "stop_on_error", true)?;
     let capture_after = optional_bool(args, "capture_after", false)?;
     let annotated_after = optional_bool(args, "annotated_after", false)?;
+    let before = verify::before_for(server, args, workspace_id, window_id.unwrap_or(0))?;
     let mut results = Vec::new();
     let mut stopped_reason = "completed".to_owned();
     for (index, step) in steps.iter().enumerate() {
@@ -95,6 +97,7 @@ pub(crate) fn run_batch(server: &mut McpServer, args: &Value) -> Result<ToolCall
         "stopped_reason": stopped_reason,
         "results": results
     });
+    let summary = verify::attach(server, before, summary)?;
     if !capture_after && !annotated_after {
         return Ok(tool_json_result(summary));
     }

@@ -52,6 +52,7 @@ unsafe impl Sync for RingEvent {}
 // and `SetEvent` are thread-safe, `WakeState`'s mutable fields use locks and
 // atomics, and the handle is closed only after the waiter thread is joined.
 unsafe impl Send for WakeState {}
+// SAFETY: Same shared state and handle-ownership guarantees as the Send impl above.
 unsafe impl Sync for WakeState {}
 
 /// Owns the dedicated OS waiter thread and its auto-reset control event.

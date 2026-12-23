@@ -65,7 +65,7 @@ pub(super) fn build_cache_request(
 
 /// Traverses a window's control view in breadth-first document order up to
 /// `max_depth` and `max_elements`, skipping unnamed wrapper containers so
-/// deep browser/Electron DOMs do not starve leaf controls.
+/// deeply nested accessibility trees do not starve leaf controls.
 pub(super) fn inspect_window(
     automation: &IUIAutomation,
     cache_request: &IUIAutomationCacheRequest,

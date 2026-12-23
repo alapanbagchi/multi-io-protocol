@@ -3,7 +3,6 @@
 #![cfg(windows)]
 
 mod bound_buttons;
-mod clipboard_paste;
 mod manager;
 mod messages;
 mod mouse_msg;

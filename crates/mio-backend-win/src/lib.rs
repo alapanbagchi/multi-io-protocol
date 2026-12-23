@@ -41,8 +41,6 @@ mod tier_synthetic;
 mod tier_uia;
 #[cfg(windows)]
 mod windows;
-#[cfg(windows)]
-mod workspaces;
 
 pub use hid_map::{hid_to_cdp_code, hid_to_win_key, WinKeyMapping};
 

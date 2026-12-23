@@ -45,85 +45,87 @@ pub(super) fn first_button(mask: u16) -> Option<MouseButton> {
     .find(|button| mask & button_mio_bit(*button) != 0)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PointerContact {
+    pub(super) seat_id: u32,
+    pub(super) contact_id: u16,
+    pub(super) px: i32,
+    pub(super) py: i32,
+    pub(super) pressure: u16,
+}
+
 pub(super) fn send_pen_or_touch(
     shared: &Mutex<SyntheticState>,
-    seat_id: u32,
-    contact_id: u16,
+    contact: PointerContact,
     pen_flags: u32,
     touch_flags: u32,
-    px: i32,
-    py: i32,
-    pressure: u16,
 ) -> Result<(), BackendError> {
     let mut state = shared.lock();
     state
         .pen_devices
-        .entry(seat_id)
+        .entry(contact.seat_id)
         .or_insert_with(|| SyntheticPointerDevice::create_with_type(PT_PEN, 1).ok());
     let has_pen = state
         .pen_devices
-        .get(&seat_id)
+        .get(&contact.seat_id)
         .is_some_and(|slot| slot.is_some());
     if has_pen {
-        track_contact(&mut state, seat_id, contact_id, touch_flags, px, py);
+        track_contact(&mut state, contact, touch_flags);
         let info = build_pen_info(
-            u32::from(contact_id),
+            u32::from(contact.contact_id),
             pen_flags,
-            px,
-            py,
-            u32::from(pressure),
+            contact.px,
+            contact.py,
+            u32::from(contact.pressure),
         );
         let device = state
             .pen_devices
-            .get(&seat_id)
+            .get(&contact.seat_id)
             .and_then(|slot| slot.as_ref())
             .ok_or_else(|| BackendError::Fault("synthetic pen device missing".to_owned()))?;
         return inject(device, &[info]);
     }
     drop(state);
-    send_touch(shared, seat_id, contact_id, touch_flags, px, py, pressure)
+    send_touch(shared, contact, touch_flags)
 }
 
 pub(super) fn send_touch(
     shared: &Mutex<SyntheticState>,
-    seat_id: u32,
-    contact_id: u16,
+    contact: PointerContact,
     flags: u32,
-    px: i32,
-    py: i32,
-    pressure: u16,
 ) -> Result<(), BackendError> {
     let mut state = shared.lock();
-    let info = build_touch_info(contact_id, flags, px, py, pressure);
-    if let std::collections::hash_map::Entry::Vacant(entry) = state.devices.entry(seat_id) {
+    let info = build_touch_info(
+        contact.contact_id,
+        flags,
+        contact.px,
+        contact.py,
+        contact.pressure,
+    );
+    if let std::collections::hash_map::Entry::Vacant(entry) = state.devices.entry(contact.seat_id) {
         let device = SyntheticPointerDevice::create(MAX_CONTACTS).map_err(BackendError::Fault)?;
         entry.insert(device);
     }
-    track_contact(&mut state, seat_id, contact_id, flags, px, py);
+    track_contact(&mut state, contact, flags);
     let device = state
         .devices
-        .get(&seat_id)
+        .get(&contact.seat_id)
         .ok_or_else(|| BackendError::Fault("synthetic pointer device missing".to_owned()))?;
     inject(device, &[info])
 }
 
-fn track_contact(
-    state: &mut SyntheticState,
-    seat_id: u32,
-    contact_id: u16,
-    flags: u32,
-    px: i32,
-    py: i32,
-) {
+fn track_contact(state: &mut SyntheticState, contact: PointerContact, flags: u32) {
     let is_down = flags & POINTER_FLAG_DOWN.0 != 0;
     let is_up = flags & (POINTER_FLAG_UP.0 | POINTER_FLAG_CANCELED.0) != 0;
-    if is_down || (flags & POINTER_FLAG_UPDATE.0 != 0 && contact_id != HOVER_CONTACT_ID) {
+    if is_down || (flags & POINTER_FLAG_UPDATE.0 != 0 && contact.contact_id != HOVER_CONTACT_ID) {
+        state.active_contacts.insert(
+            (contact.seat_id, contact.contact_id),
+            (contact.px, contact.py),
+        );
+    } else if is_up {
         state
             .active_contacts
-            .insert((seat_id, contact_id), (px, py));
-    } else if is_up {
-        state.active_contacts.remove(&(seat_id, contact_id));
+            .remove(&(contact.seat_id, contact.contact_id));
     }
 }
 

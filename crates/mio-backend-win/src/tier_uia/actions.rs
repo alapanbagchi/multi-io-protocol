@@ -5,30 +5,14 @@ use windows::core::{Error, Result, VARIANT};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationScrollItemPattern, IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, ScrollAmount,
-    ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
-    ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId, UIA_ScrollItemPatternId,
-    UIA_ScrollPatternId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
-    UIA_PROPERTY_ID,
+    IUIAutomationScrollItemPattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
+    IUIAutomationValuePattern, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+    UIA_InvokePatternId, UIA_NamePropertyId, UIA_ScrollItemPatternId, UIA_SelectionItemPatternId,
+    UIA_TogglePatternId, UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 
 use super::locator::{parse_locator, LocatorKind};
 use crate::raii::u64_to_hwnd;
-
-pub(super) fn invoke_at_point(
-    automation: &IUIAutomation,
-    px: i32,
-    py: i32,
-) -> std::result::Result<(), String> {
-    let result = with_point(automation, px, py, |element| unsafe {
-        let pattern: IUIAutomationInvokePattern =
-            element.GetCurrentPatternAs(UIA_InvokePatternId)?;
-        pattern.Invoke()
-    });
-    result.map_err(format_error)
-}
 
 pub(super) fn set_value_at_point(
     automation: &IUIAutomation,
@@ -55,37 +39,6 @@ pub(super) fn set_value_at_point(
     result.map_err(format_error)
 }
 
-pub(super) fn toggle_at_point(
-    automation: &IUIAutomation,
-    px: i32,
-    py: i32,
-) -> std::result::Result<(), String> {
-    let result = with_point(automation, px, py, |element| unsafe {
-        let pattern: IUIAutomationTogglePattern =
-            element.GetCurrentPatternAs(UIA_TogglePatternId)?;
-        pattern.Toggle()
-    });
-    result.map_err(format_error)
-}
-
-pub(super) fn scroll_at_point(
-    automation: &IUIAutomation,
-    px: i32,
-    py: i32,
-    dx: f32,
-    dy: f32,
-) -> std::result::Result<(), String> {
-    let horizontal = scroll_amount(dx);
-    let vertical = scroll_amount(dy);
-    let result = with_point(automation, px, py, |element| {
-        // SAFETY: `element` is a live UIA element from ElementFromPoint.
-        let pattern: IUIAutomationScrollPattern =
-            unsafe { element.GetCurrentPatternAs(UIA_ScrollPatternId) }?;
-        unsafe { pattern.Scroll(horizontal, vertical) }
-    });
-    result.map_err(format_error)
-}
-
 pub(super) fn semantic_action(
     automation: &IUIAutomation,
     hwnd: Option<u64>,
@@ -97,6 +50,7 @@ pub(super) fn semantic_action(
     let element = resolve_element(automation, hwnd, px, py, locator).map_err(format_error)?;
     let result: Result<()> = match action {
         SemanticActionKind::Invoke => invoke_element(&element),
+        // SAFETY: `element` is a live UIA element resolved above.
         SemanticActionKind::Focus => unsafe { element.SetFocus() },
         SemanticActionKind::ScrollIntoView => scroll_into_view(&element),
         SemanticActionKind::Toggle => toggle_element(&element),
@@ -109,6 +63,7 @@ fn invoke_element(element: &IUIAutomationElement) -> Result<()> {
     // SAFETY: `element` is a live UIA element.
     let pattern: IUIAutomationInvokePattern =
         unsafe { element.GetCurrentPatternAs(UIA_InvokePatternId) }?;
+    // SAFETY: `pattern` is a live InvokePattern obtained from `element`.
     unsafe { pattern.Invoke() }
 }
 
@@ -142,24 +97,6 @@ where
     action(&element)
 }
 
-fn scroll_amount(delta: f32) -> ScrollAmount {
-    if delta > 0.0 {
-        if delta >= 3.0 {
-            ScrollAmount_LargeIncrement
-        } else {
-            ScrollAmount_SmallIncrement
-        }
-    } else if delta < 0.0 {
-        if delta <= -3.0 {
-            ScrollAmount_LargeDecrement
-        } else {
-            ScrollAmount_SmallDecrement
-        }
-    } else {
-        ScrollAmount_NoAmount
-    }
-}
-
 fn resolve_element(
     automation: &IUIAutomation,
     hwnd: Option<u64>,
@@ -171,6 +108,7 @@ fn resolve_element(
     if let Some(hwnd) = hwnd {
         if let Ok(text) = std::str::from_utf8(locator) {
             if !text.trim().is_empty() {
+                // SAFETY: `automation` is live and `hwnd` came from a validated handle.
                 let root = unsafe { automation.ElementFromHandle(hwnd) }?;
                 if let Some(found) = find_locator_element(automation, &root, text) {
                     return Ok(found);
@@ -216,7 +154,9 @@ fn find_by_property(
     value: &str,
 ) -> Result<IUIAutomationElement> {
     let variant = VARIANT::from(value);
+    // SAFETY: `automation` is live and `variant` is an initialized VARIANT.
     let condition = unsafe { automation.CreatePropertyCondition(property, &variant) }?;
+    // SAFETY: `root` is a live element and `condition` is a live condition.
     unsafe { root.FindFirst(TreeScope_Descendants, &condition) }
 }
 

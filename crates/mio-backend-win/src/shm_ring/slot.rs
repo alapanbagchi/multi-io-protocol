@@ -3,7 +3,7 @@
 #![cfg(windows)]
 
 use std::mem::size_of;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use mio_core::BackendError;
@@ -47,8 +47,10 @@ impl ShmRingSlot {
         }
         let ring_bytes = shm_ring_total_bytes(capacity)
             .ok_or_else(|| BackendError::Fault("shm ring size overflow".to_owned()))?;
+        static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
+        let generation = NEXT_GEN.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let name = format!("Local\\mio-shm-{pid}-{seat_id}");
+        let name = format!("Local\\mio-shm-{pid}-{seat_id}-{generation}");
         let event_name = format!("{name}-evt");
         // SAFETY: names are valid NUL-terminated HSTRING values for this call.
         let event = unsafe { CreateEventW(None, false, false, &HSTRING::from(&event_name)) }
@@ -140,18 +142,17 @@ impl ShmRingSlot {
         if self.capacity == 0 || self.records.is_null() {
             return out;
         }
-        // SAFETY: `header` points at the live mapped ring header.
+        // SAFETY: `header` points at the live mapped ring header; the consumer
+        // owns `read_idx` and the producer publishes `write_idx`.
         let (read_atomic, write_atomic) = unsafe {
             (
-                std::ptr::addr_of!((*self.header).read_idx).cast::<AtomicU32>(),
-                std::ptr::addr_of!((*self.header).write_idx).cast::<AtomicU32>(),
+                AtomicU32::from_ptr(std::ptr::addr_of_mut!((*self.header).read_idx)),
+                AtomicU32::from_ptr(std::ptr::addr_of_mut!((*self.header).write_idx)),
             )
         };
-        // SAFETY: the consumer owns `read_idx`; this is the sole reader slot.
-        let mut read_idx = unsafe { (&*read_atomic).load(Ordering::Relaxed) };
+        let mut read_idx = read_atomic.load(Ordering::Relaxed);
         loop {
-            // SAFETY: producer publishes records before Release-storing write_idx.
-            let write_idx = unsafe { (&*write_atomic).load(Ordering::Acquire) };
+            let write_idx = write_atomic.load(Ordering::Acquire);
             if read_idx == write_idx {
                 break;
             }
@@ -162,10 +163,7 @@ impl ShmRingSlot {
             // SAFETY: slot is within capacity and copied before publishing read.
             let record = unsafe { std::ptr::read(self.records.add(slot)) };
             read_idx = read_idx.wrapping_add(1);
-            // SAFETY: consumer publishes the advanced index with Release ordering.
-            unsafe {
-                (&*read_atomic).store(read_idx, Ordering::Release);
-            }
+            read_atomic.store(read_idx, Ordering::Release);
             out.push(record);
         }
         out

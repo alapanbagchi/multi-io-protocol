@@ -46,20 +46,16 @@ impl ShmRingManager {
         seat_id: u32,
         capacity: u32,
     ) -> Result<ShmRingReady, BackendError> {
+        let mut slots = self.slots.lock();
+        if let Some(old) = slots.remove(&seat_id) {
+            drop(old);
+            self.refresh_wake_events(&slots);
+        }
         let slot = ShmRingSlot::open(seat_id, capacity)?;
         let ready = slot.ready();
-        let mut slots = self.slots.lock();
         slots.insert(seat_id, slot);
         self.refresh_wake_events(&slots);
         Ok(ready)
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn drain_seat(&self, seat_id: u32) -> Vec<ShmInputRecord> {
-        let slots = self.slots.lock();
-        slots
-            .get(&seat_id)
-            .map_or_else(Vec::new, ShmRingSlot::drain)
     }
 
     pub(crate) fn drain_all(&self) -> Vec<(u32, ShmInputRecord)> {

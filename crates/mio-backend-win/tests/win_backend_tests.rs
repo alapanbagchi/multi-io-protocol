@@ -445,13 +445,17 @@ fn shm_ring_open_drain_and_seat_destroy_cleanup() {
     let header = base.cast::<ShmRingHeader>();
     let records = unsafe { base.add(size_of::<ShmRingHeader>()) }.cast::<ShmInputRecord>();
     unsafe {
-        let h = &*header;
-        assert_eq!(h.magic, SHM_MAGIC);
-        assert_eq!(h.version, 1);
-        assert_eq!(h.capacity, 8);
-        assert_eq!(h.seat_id, 42);
-        assert_eq!(h.write_idx, 0);
-        assert_eq!(h.read_idx, 0);
+        assert_eq!(
+            std::ptr::addr_of!((*header).magic).read_volatile(),
+            SHM_MAGIC
+        );
+        assert_eq!(std::ptr::addr_of!((*header).version).read_volatile(), 1);
+        assert_eq!(std::ptr::addr_of!((*header).capacity).read_volatile(), 8);
+        assert_eq!(std::ptr::addr_of!((*header).seat_id).read_volatile(), 42);
+        let write_idx = AtomicU32::from_ptr(std::ptr::addr_of_mut!((*header).write_idx));
+        let read_idx = AtomicU32::from_ptr(std::ptr::addr_of_mut!((*header).read_idx));
+        assert_eq!(write_idx.load(Ordering::Acquire), 0);
+        assert_eq!(read_idx.load(Ordering::Acquire), 0);
         let record = ShmInputRecord {
             op_tag: SHM_OP_POINTER_MOVE_ABS,
             flags: 0,
@@ -467,8 +471,7 @@ fn shm_ring_open_drain_and_seat_destroy_cleanup() {
             reserved: [0; 16],
         };
         std::ptr::write(records, record);
-        let write_ptr = std::ptr::addr_of!((*header).write_idx).cast::<AtomicU32>();
-        (&*write_ptr).store(1, Ordering::Release);
+        write_idx.store(1, Ordering::Release);
     }
 
     let drained = backend.drain_shm_records();
@@ -487,8 +490,8 @@ fn shm_ring_open_drain_and_seat_destroy_cleanup() {
         other => panic!("unexpected input op: {other:?}"),
     }
     unsafe {
-        let read_ptr = std::ptr::addr_of!((*header).read_idx).cast::<AtomicU32>();
-        assert_eq!((&*read_ptr).load(Ordering::Acquire), 1);
+        let read_idx = AtomicU32::from_ptr(std::ptr::addr_of_mut!((*header).read_idx));
+        assert_eq!(read_idx.load(Ordering::Acquire), 1);
         let _ = UnmapViewOfFile(view);
         let _ = CloseHandle(mapping);
     }
@@ -503,51 +506,38 @@ fn shm_ring_open_drain_and_seat_destroy_cleanup() {
 
 #[cfg(windows)]
 #[test]
-fn isolated_session_workspace_lifecycle() {
+fn isolated_workspaces_truthfully_report_unsupported() {
+    use mio_core::BackendError;
     use mio_proto::{CreateWorkspace, WorkspaceKind};
 
     let backend =
         WindowsBackend::new(WindowsBackendConfig::default()).expect("backend initializes");
-    let request = CreateWorkspace {
-        kind: WorkspaceKind::IsolatedSession,
-        width: 1280,
-        height: 720,
-        scale_fp16: 65_536,
-        label: "agent".to_owned(),
-    };
-    let created = backend
-        .create_workspace(&request)
-        .expect("isolated session workspace created");
-    assert!(created.workspace_id >= 2);
-    assert_eq!(created.kind, WorkspaceKind::IsolatedSession);
-    assert_eq!(created.regions.len(), 1);
-    let region = &created.regions[0];
-    assert_eq!(region.x, 0);
-    assert_eq!(region.y, 0);
-    assert_eq!(region.width, 1280);
-    assert_eq!(region.height, 720);
-    assert_eq!(region.scale_x_fp16, 65_536);
-    assert_eq!(region.scale_y_fp16, 65_536);
-    assert_eq!(
-        created.capture_descriptor.as_deref(),
-        Some(format!("mio-isolated-session:{}", created.workspace_id).as_str())
+    for kind in [
+        WorkspaceKind::IsolatedVisual,
+        WorkspaceKind::IsolatedSession,
+    ] {
+        let request = CreateWorkspace {
+            kind,
+            width: 1280,
+            height: 720,
+            scale_fp16: 65_536,
+            label: "agent".to_owned(),
+        };
+        let err = backend
+            .create_workspace(&request)
+            .expect_err("isolated workspaces must report Unsupported");
+        assert!(
+            matches!(err, BackendError::Unsupported(_)),
+            "expected Unsupported for {kind:?}, got {err:?}"
+        );
+    }
+    let destroy_err = backend
+        .destroy_workspace(2)
+        .expect_err("destroy_workspace must report Unsupported");
+    assert!(
+        matches!(destroy_err, BackendError::Unsupported(_)),
+        "expected Unsupported for destroy_workspace, got {destroy_err:?}"
     );
-
-    let listed = backend.list_workspaces().expect("list workspaces");
-    assert_eq!(listed.len(), 2);
-    assert!(listed
-        .iter()
-        .any(|workspace| workspace.workspace_id == created.workspace_id));
-
-    backend
-        .destroy_workspace(created.workspace_id)
-        .expect("destroy workspace");
-    let listed = backend.list_workspaces().expect("list workspaces");
-    assert_eq!(listed.len(), 1);
-    assert!(!listed
-        .iter()
-        .any(|workspace| workspace.workspace_id == created.workspace_id));
-    assert!(backend.destroy_workspace(created.workspace_id).is_err());
 }
 
 #[cfg(windows)]

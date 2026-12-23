@@ -27,8 +27,6 @@ pub(crate) struct PidSecurity {
 
 #[derive(Debug, Clone, Copy)]
 struct HwndSecurity {
-    #[allow(dead_code)]
-    pid: u32,
     is_protected_or_elevated: bool,
     checked_at: Instant,
 }
@@ -78,12 +76,12 @@ pub(crate) fn is_hwnd_security_blocked_fast(hwnd: HWND) -> bool {
             }
         }
     }
-    let (pid, blocked) = match window_pid(hwnd) {
+    let blocked = match window_pid(hwnd) {
         Some(pid) => {
             let security = pid_security(pid);
-            (pid, security.is_protected || security.is_elevated)
+            security.is_protected || security.is_elevated
         }
-        None => (0, false),
+        None => false,
     };
     let mut hwnds = cache().hwnds.lock();
     if hwnds.len() >= MAX_HWND_ENTRIES {
@@ -92,7 +90,6 @@ pub(crate) fn is_hwnd_security_blocked_fast(hwnd: HWND) -> bool {
     hwnds.insert(
         key,
         HwndSecurity {
-            pid,
             is_protected_or_elevated: blocked,
             checked_at: Instant::now(),
         },
@@ -109,8 +106,10 @@ mod tests {
 
     #[test]
     fn fast_block_check_matches_full_probe_on_live_window() {
+        // SAFETY: No preconditions; returns the current foreground window or NULL.
         let foreground = unsafe { GetForegroundWindow() };
         let hwnd = if foreground.is_invalid() {
+            // SAFETY: No preconditions; returns the desktop window handle.
             unsafe { GetDesktopWindow() }
         } else {
             foreground

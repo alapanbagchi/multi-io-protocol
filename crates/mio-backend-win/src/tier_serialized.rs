@@ -6,36 +6,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use mio_core::BackendError;
-use mio_proto::{KeyState, MouseButton, ScrollUnit};
+use mio_proto::{KeyState, ScrollUnit};
 use parking_lot::Mutex;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE,
-    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-    MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT,
-    VIRTUAL_KEY,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_HWHEEL,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
 };
 
 use crate::hid_map::WinKeyMapping;
-use crate::monitors::physical_to_normalized;
 
 /// One prepared foreground input action for the serialized fallback.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub(crate) enum SendAction {
-    MoveAbs {
-        px: i32,
-        py: i32,
-    },
-    MoveRel {
-        dx: i32,
-        dy: i32,
-    },
-    Button {
-        button: MouseButton,
-        down: bool,
-    },
     Scroll {
         dx: f32,
         dy: f32,
@@ -119,22 +102,6 @@ fn build_inputs(actions: &[SendAction]) -> Vec<INPUT> {
     let mut inputs = Vec::new();
     for action in actions {
         match action {
-            SendAction::MoveAbs { px, py } => {
-                let (nx, ny) = physical_to_normalized(*px, *py);
-                inputs.push(mouse_input(
-                    nx,
-                    ny,
-                    0,
-                    MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
-                ));
-            }
-            SendAction::MoveRel { dx, dy } => {
-                inputs.push(mouse_input(*dx, *dy, 0, MOUSEEVENTF_MOVE.0));
-            }
-            SendAction::Button { button, down } => {
-                let (flags, data) = button_flags(*button, *down);
-                inputs.push(mouse_input(0, 0, data, flags));
-            }
             SendAction::Scroll { dx, dy, unit } => {
                 let scale = match unit {
                     ScrollUnit::Lines => 120.0,
@@ -172,21 +139,6 @@ fn build_inputs(actions: &[SendAction]) -> Vec<INPUT> {
         }
     }
     inputs
-}
-
-fn button_flags(button: MouseButton, down: bool) -> (u32, u32) {
-    match (button, down) {
-        (MouseButton::Left, true) => (MOUSEEVENTF_LEFTDOWN.0, 0),
-        (MouseButton::Left, false) => (MOUSEEVENTF_LEFTUP.0, 0),
-        (MouseButton::Right, true) => (MOUSEEVENTF_RIGHTDOWN.0, 0),
-        (MouseButton::Right, false) => (MOUSEEVENTF_RIGHTUP.0, 0),
-        (MouseButton::Middle, true) => (MOUSEEVENTF_MIDDLEDOWN.0, 0),
-        (MouseButton::Middle, false) => (MOUSEEVENTF_MIDDLEUP.0, 0),
-        (MouseButton::X1, true) => (MOUSEEVENTF_XDOWN.0, 1),
-        (MouseButton::X1, false) => (MOUSEEVENTF_XUP.0, 1),
-        (MouseButton::X2, true) => (MOUSEEVENTF_XDOWN.0, 2),
-        (MouseButton::X2, false) => (MOUSEEVENTF_XUP.0, 2),
-    }
 }
 
 fn mouse_input(dx: i32, dy: i32, mouse_data: u32, flags: u32) -> INPUT {

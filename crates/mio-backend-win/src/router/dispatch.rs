@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use mio_core::{BackendError, DispatchContext, DispatchOutcome};
-use mio_proto::{DeliveryTier, InputOp, KeyState};
+use mio_proto::{DeliveryTier, InputOp, KeyState, SHARED_DESKTOP_WORKSPACE_ID};
 
 use crate::policy_cache::is_hwnd_security_blocked_fast;
 use crate::raii::{hwnd_to_u64, u64_to_hwnd};
@@ -21,6 +21,12 @@ impl WindowsBackend {
         ctx: &DispatchContext<'_>,
         ops: &[InputOp],
     ) -> Result<DispatchOutcome, BackendError> {
+        if ctx.workspace_id != SHARED_DESKTOP_WORKSPACE_ID {
+            return Err(BackendError::NotFound(format!(
+                "workspace {}",
+                ctx.workspace_id
+            )));
+        }
         let started = Instant::now();
         let regions = self.regions.read();
         let bound = ctx.bound_target;

@@ -11,8 +11,8 @@ use windows::Win32::UI::Input::Pointer::{
 use super::bound_buttons::BoundButtonMasks;
 use super::pen::{pen_button_flags, pen_drag_flags};
 use super::state::{
-    button_mio_bit, first_button, send_pen_or_touch, send_touch, SyntheticState, HOVER_CONTACT_ID,
-    POINTER_BUTTON_CONTACT_BASE, PRESSED_PRESSURE,
+    button_mio_bit, first_button, send_pen_or_touch, send_touch, PointerContact, SyntheticState,
+    HOVER_CONTACT_ID, POINTER_BUTTON_CONTACT_BASE, PRESSED_PRESSURE,
 };
 
 /// Per-seat synthetic touch pointer manager.
@@ -82,7 +82,17 @@ impl SyntheticPointerManager {
             TouchPhase::Up => flags |= POINTER_FLAG_UP.0,
             TouchPhase::Cancel => flags |= POINTER_FLAG_CANCELED.0,
         }
-        send_touch(&self.state, seat_id, contact_id, flags, px, py, pressure)
+        send_touch(
+            &self.state,
+            PointerContact {
+                seat_id,
+                contact_id,
+                px,
+                py,
+                pressure,
+            },
+            flags,
+        )
     }
 
     /// Injects a pointer hover/drag update without moving the physical cursor.
@@ -98,13 +108,15 @@ impl SyntheticPointerManager {
             let flags = POINTER_FLAG_UPDATE.0 | POINTER_FLAG_INRANGE.0;
             return send_pen_or_touch(
                 &self.state,
-                seat_id,
-                HOVER_CONTACT_ID,
+                PointerContact {
+                    seat_id,
+                    contact_id: HOVER_CONTACT_ID,
+                    px,
+                    py,
+                    pressure: 0,
+                },
                 flags,
                 flags,
-                px,
-                py,
-                0,
             );
         };
         let contact_id = POINTER_BUTTON_CONTACT_BASE + button.as_u16();
@@ -114,13 +126,15 @@ impl SyntheticPointerManager {
             | POINTER_FLAG_PRIMARY.0;
         send_pen_or_touch(
             &self.state,
-            seat_id,
-            contact_id,
+            PointerContact {
+                seat_id,
+                contact_id,
+                px,
+                py,
+                pressure: PRESSED_PRESSURE,
+            },
             pen_drag_flags(active),
             touch_flags,
-            px,
-            py,
-            PRESSED_PRESSURE,
         )
     }
 
@@ -146,13 +160,15 @@ impl SyntheticPointerManager {
         let pen_flags = pen_button_flags(button, down);
         send_pen_or_touch(
             &self.state,
-            seat_id,
-            contact_id,
+            PointerContact {
+                seat_id,
+                contact_id,
+                px,
+                py,
+                pressure: if down { PRESSED_PRESSURE } else { 0 },
+            },
             pen_flags,
             touch_flags,
-            px,
-            py,
-            if down { PRESSED_PRESSURE } else { 0 },
         )
     }
 
@@ -174,13 +190,15 @@ impl SyntheticPointerManager {
         if let Some((px, py)) = position {
             send_pen_or_touch(
                 &self.state,
-                seat_id,
-                contact_id,
+                PointerContact {
+                    seat_id,
+                    contact_id,
+                    px,
+                    py,
+                    pressure: 0,
+                },
                 pen_button_flags(button, false),
                 POINTER_FLAG_UP.0 | POINTER_FLAG_INRANGE.0,
-                px,
-                py,
-                0,
             )?;
         }
         Ok(())

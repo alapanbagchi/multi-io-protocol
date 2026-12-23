@@ -17,9 +17,7 @@ impl WindowsBackend {
         region_id: u32,
         max_width: u32,
     ) -> Result<CaptureFrame, BackendError> {
-        if workspace_id != SHARED_DESKTOP_WORKSPACE_ID
-            && !self.workspaces.lock().contains(workspace_id)
-        {
+        if workspace_id != SHARED_DESKTOP_WORKSPACE_ID {
             return Err(BackendError::NotFound(format!("workspace {workspace_id}")));
         }
         if window_id != 0 {
@@ -28,14 +26,7 @@ impl WindowsBackend {
                 .ok_or_else(|| BackendError::NotFound(format!("window {window_id}")))?;
             return capture_window_png(hwnd, max_width);
         }
-        let regions = if workspace_id == SHARED_DESKTOP_WORKSPACE_ID {
-            self.regions.read().clone()
-        } else {
-            self.workspaces
-                .lock()
-                .regions(workspace_id)
-                .ok_or_else(|| BackendError::NotFound(format!("workspace {workspace_id}")))?
-        };
+        let regions = self.regions.read().clone();
         capture_region_png(&regions, region_id, max_width)
     }
 }

@@ -78,6 +78,7 @@ fn focused_child(root: HWND) -> Option<HWND> {
     if focus.is_invalid() {
         return None;
     }
+    // SAFETY: `root` and `focus` are non-null window handles.
     if focus == root || unsafe { IsChild(root, focus) }.as_bool() {
         Some(focus)
     } else {

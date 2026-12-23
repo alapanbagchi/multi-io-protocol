@@ -24,28 +24,11 @@ pub use locator::{parse_locator, LocatorKind};
 type UiaReply<T> = Sender<Result<T, String>>;
 
 enum UiaCommand {
-    InvokeAtPoint {
-        px: i32,
-        py: i32,
-        reply: UiaReply<()>,
-    },
     SetValueAtPoint {
         px: i32,
         py: i32,
         text: String,
         replace: bool,
-        reply: UiaReply<()>,
-    },
-    ToggleAtPoint {
-        px: i32,
-        py: i32,
-        reply: UiaReply<()>,
-    },
-    ScrollAtPoint {
-        px: i32,
-        py: i32,
-        dx: f32,
-        dy: f32,
         reply: UiaReply<()>,
     },
     SemanticAction {
@@ -104,11 +87,6 @@ impl UiaWorker {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn invoke_at_point(&self, px: i32, py: i32) -> Result<(), BackendError> {
-        self.run(|reply| UiaCommand::InvokeAtPoint { px, py, reply })
-    }
-
     pub(crate) fn set_value_at_point(
         &self,
         px: i32,
@@ -122,28 +100,6 @@ impl UiaWorker {
             py,
             text,
             replace,
-            reply,
-        })
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn toggle_at_point(&self, px: i32, py: i32) -> Result<(), BackendError> {
-        self.run(|reply| UiaCommand::ToggleAtPoint { px, py, reply })
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn scroll_at_point(
-        &self,
-        px: i32,
-        py: i32,
-        dx: f32,
-        dy: f32,
-    ) -> Result<(), BackendError> {
-        self.run(|reply| UiaCommand::ScrollAtPoint {
-            px,
-            py,
-            dx,
-            dy,
             reply,
         })
     }

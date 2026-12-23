@@ -8,7 +8,6 @@ mod dispatch_ops;
 mod release;
 mod resolve;
 mod shm_impl;
-mod workspace_impl;
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
@@ -18,10 +17,10 @@ use mio_core::{
     BackendError, BoundTarget, DispatchContext, DispatchOutcome, PlatformBackend, TargetProbe,
 };
 use mio_proto::{
-    CaptureFrame, CreateWorkspace, InputOp, OsKind, Region, ShmRingReady, TargetKind,
-    UiElementInfo, WindowInfo, WorkspaceInfo, CAP_CAPTURE_EXCLUDE, CAP_KEYBOARD_RAW,
-    CAP_MULTI_TOUCH, CAP_OVERLAY, CAP_POINTER_ABS, CAP_POINTER_REL, CAP_SEMANTIC_UI,
-    CAP_TEXT_COMMIT, SHARED_DESKTOP_WORKSPACE_ID,
+    CaptureFrame, InputOp, OsKind, Region, ShmRingReady, TargetKind, UiElementInfo, WindowInfo,
+    WorkspaceInfo, WorkspaceKind, CAP_CAPTURE_EXCLUDE, CAP_KEYBOARD_RAW, CAP_MULTI_TOUCH,
+    CAP_OVERLAY, CAP_POINTER_ABS, CAP_POINTER_REL, CAP_SEMANTIC_UI, CAP_TEXT_COMMIT,
+    SHARED_DESKTOP_WORKSPACE_ID,
 };
 use parking_lot::{Mutex, RwLock};
 
@@ -32,7 +31,6 @@ use crate::tier_serialized::SerializedFallback;
 use crate::tier_synthetic::SyntheticPointerManager;
 use crate::tier_uia::UiaWorker;
 use crate::windows::{enumerate_windows, window_from_physical_point};
-use crate::workspaces::WorkspaceManager;
 
 /// Configuration for [`WindowsBackend`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +65,6 @@ pub struct WindowsBackend {
     regions: RwLock<Vec<Region>>,
     last_cursor: Mutex<HashMap<u32, (u32, f32, f32)>>,
     shm: ShmRingManager,
-    workspaces: Mutex<WorkspaceManager>,
 }
 
 impl WindowsBackend {
@@ -91,7 +88,6 @@ impl WindowsBackend {
             regions: RwLock::new(regions),
             last_cursor: Mutex::new(HashMap::new()),
             shm: ShmRingManager::default(),
-            workspaces: Mutex::new(WorkspaceManager::new()),
         })
     }
 
@@ -122,7 +118,20 @@ impl PlatformBackend for WindowsBackend {
     }
 
     fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>, BackendError> {
-        self.list_workspaces_impl()
+        let live = enumerate_regions();
+        let regions = if live.is_empty() {
+            self.regions.read().clone()
+        } else {
+            *self.regions.write() = live.clone();
+            live
+        };
+        Ok(vec![WorkspaceInfo {
+            workspace_id: SHARED_DESKTOP_WORKSPACE_ID,
+            kind: WorkspaceKind::SharedDesktop,
+            capabilities: self.daemon_capabilities(),
+            regions,
+            capture_descriptor: None,
+        }])
     }
 
     fn list_windows(&self, workspace_id: u32) -> Result<Vec<WindowInfo>, BackendError> {
@@ -219,13 +228,5 @@ impl PlatformBackend for WindowsBackend {
         capacity_entries: u32,
     ) -> Result<ShmRingReady, BackendError> {
         self.open_shm_ring_impl(seat_id, capacity_entries)
-    }
-
-    fn create_workspace(&self, req: &CreateWorkspace) -> Result<WorkspaceInfo, BackendError> {
-        self.create_workspace_impl(req)
-    }
-
-    fn destroy_workspace(&self, workspace_id: u32) -> Result<(), BackendError> {
-        self.destroy_workspace_impl(workspace_id)
     }
 }

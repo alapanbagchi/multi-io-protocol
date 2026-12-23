@@ -57,9 +57,6 @@ pub(super) fn worker_main(
     while let Ok(command) = rx.recv() {
         match command {
             UiaCommand::Shutdown => break,
-            UiaCommand::InvokeAtPoint { px, py, reply } => {
-                let _ = reply.send(actions::invoke_at_point(&automation, px, py));
-            }
             UiaCommand::SetValueAtPoint {
                 px,
                 py,
@@ -74,18 +71,6 @@ pub(super) fn worker_main(
                     &text,
                     replace,
                 ));
-            }
-            UiaCommand::ToggleAtPoint { px, py, reply } => {
-                let _ = reply.send(actions::toggle_at_point(&automation, px, py));
-            }
-            UiaCommand::ScrollAtPoint {
-                px,
-                py,
-                dx,
-                dy,
-                reply,
-            } => {
-                let _ = reply.send(actions::scroll_at_point(&automation, px, py, dx, dy));
             }
             UiaCommand::SemanticAction {
                 hwnd,

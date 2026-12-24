@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
+use parking_lot::{Mutex, MutexGuard};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -175,10 +176,7 @@ impl TransportIo {
     }
 
     fn take_handles(&self) -> Option<(JoinHandle<()>, JoinHandle<()>)> {
-        self.handles
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
+        self.handles.lock().take()
     }
 }
 
@@ -190,9 +188,7 @@ fn map_connect_error(err: WsError) -> CdpError {
 }
 
 fn lock_pending(pending: &PendingMap) -> MutexGuard<'_, HashMap<u64, PendingSender>> {
-    pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    pending.lock()
 }
 
 fn remove_pending(pending: &PendingMap, id: u64) {

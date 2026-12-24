@@ -17,6 +17,8 @@ use crate::error::CdpError;
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(2);
 /// Upper bound on accepted HTTP response headers.
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// Upper bound on accepted HTTP response body bytes.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Information about one debuggable target returned by `/json/list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,16 +100,31 @@ async fn read_http_body(stream: &mut TcpStream) -> Result<String, CdpError> {
 
     match content_length {
         Some(expected_len) => {
+            if expected_len > MAX_BODY_BYTES {
+                return Err(CdpError::Protocol("HTTP body too large".into()));
+            }
             while body.len() < expected_len {
                 if read_more(stream, &mut body).await? == 0 {
                     return Err(CdpError::Protocol(
                         "unexpected EOF while reading HTTP body".into(),
                     ));
                 }
+                if body.len() > MAX_BODY_BYTES && expected_len > MAX_BODY_BYTES {
+                    return Err(CdpError::Protocol("HTTP body too large".into()));
+                }
             }
             body.truncate(expected_len);
         }
-        None => while read_more(stream, &mut body).await? != 0 {},
+        None => {
+            if body.len() > MAX_BODY_BYTES {
+                return Err(CdpError::Protocol("HTTP body too large".into()));
+            }
+            while read_more(stream, &mut body).await? != 0 {
+                if body.len() > MAX_BODY_BYTES {
+                    return Err(CdpError::Protocol("HTTP body too large".into()));
+                }
+            }
+        }
     }
 
     String::from_utf8(body)

@@ -511,3 +511,27 @@ async fn connect_rejects_non_websocket_url() {
         Err(CdpError::InvalidUrl(_))
     ));
 }
+
+#[tokio::test]
+async fn fetch_target_list_rejects_oversized_http_body() {
+    let oversized_len = 4 * 1024 * 1024 + 1;
+    let header_response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {oversized_len}\r\n\r\n[]"
+    )
+    .into_bytes();
+    let (port, server) = spawn_http_server(header_response).await;
+    match fetch_target_list(port).await {
+        Err(CdpError::Protocol(msg)) => assert!(msg.contains("HTTP body too large"), "{msg}"),
+        other => panic!("expected HTTP body too large error, got {other:?}"),
+    }
+    let _ = server.await;
+
+    let mut streamed = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n".to_vec();
+    streamed.resize(streamed.len() + oversized_len, b' ');
+    let (port, server) = spawn_http_server(streamed).await;
+    match fetch_target_list(port).await {
+        Err(CdpError::Protocol(msg)) => assert!(msg.contains("HTTP body too large"), "{msg}"),
+        other => panic!("expected HTTP body too large error, got {other:?}"),
+    }
+    let _ = server.await;
+}

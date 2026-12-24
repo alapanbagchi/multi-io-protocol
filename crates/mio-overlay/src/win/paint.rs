@@ -42,15 +42,19 @@ pub(super) fn ellipse_at(x: f32, y: f32, radius: f32) -> D2D1_ELLIPSE {
     }
 }
 
-/// Draws the seat cursor glyph and pressed-button ring for one cursor style.
+/// Draws the seat cursor glyph for one non-arrow cursor style.
+// SAFETY: caller must pass a live single-threaded `ID2D1DeviceContext` and a
+// solid brush created by that context's Direct2D device resources.
 pub(super) unsafe fn draw_cursor_shape(
     context: &ID2D1DeviceContext,
     brush: &ID2D1SolidColorBrush,
     style: CursorStyle,
     cx: f32,
     cy: f32,
-    pressed_buttons: u32,
 ) {
+    // SAFETY: `context` and `brush` are live single-threaded Direct2D objects
+    // on this thread; all points/radii are finite local coordinates and every
+    // draw call borrows `brush` only for the duration of the call.
     unsafe {
         match style {
             CursorStyle::Arrow => {}
@@ -82,10 +86,11 @@ pub(super) unsafe fn draw_cursor_shape(
             }
         }
     }
-    let _ = pressed_buttons;
 }
 
 /// Draws the pressed-button feedback ring around a cursor hotspot.
+// SAFETY: caller must pass a live single-threaded `ID2D1DeviceContext` and a
+// solid brush belonging to the same Direct2D device context.
 pub(super) unsafe fn draw_pressed_ring(
     context: &ID2D1DeviceContext,
     brush: &ID2D1SolidColorBrush,
@@ -93,6 +98,8 @@ pub(super) unsafe fn draw_pressed_ring(
     cy: f32,
     radius: f32,
 ) {
+    // SAFETY: `context` and `brush` are live single-threaded Direct2D objects
+    // on this thread; the ellipse is stack-owned and copied by `DrawEllipse`.
     unsafe {
         context.DrawEllipse(
             &ellipse_at(cx, cy, radius),
@@ -104,6 +111,8 @@ pub(super) unsafe fn draw_pressed_ring(
 }
 
 /// Draws a rectangle or click-pulse annotation shape at overlay-local coordinates.
+// SAFETY: caller must pass a live `ID2D1DeviceContext` and matching
+// `GpuResources` whose brush is owned by that context's graphics device.
 pub(super) unsafe fn draw_annotation_shape(
     context: &ID2D1DeviceContext,
     resources: &GpuResources,
@@ -119,6 +128,8 @@ pub(super) unsafe fn draw_annotation_shape(
                 right: x + annotation.w.max(1.0),
                 bottom: y + annotation.h.max(1.0),
             };
+            // SAFETY: `resources` owns a live brush from the same single-threaded
+            // context; each `set_brush` result is consumed before the next call.
             unsafe {
                 let fill = set_brush(resources, brush_color(annotation.color, 0.22));
                 context.FillRectangle(&rect, fill);
@@ -129,6 +140,8 @@ pub(super) unsafe fn draw_annotation_shape(
         AnnotationKind::PulseClick => {
             let radius = (annotation.w.max(annotation.h).max(24.0) / 2.0).min(80.0);
             let pulse = ellipse_at(x, y, radius);
+            // SAFETY: `resources` owns a live brush from the same single-threaded
+            // context; each `set_brush` result is consumed before the next call.
             unsafe {
                 let fill = set_brush(resources, brush_color(annotation.color, 0.25));
                 context.FillEllipse(&pulse, fill);
@@ -142,6 +155,8 @@ pub(super) unsafe fn draw_annotation_shape(
 }
 
 /// Draws a rounded, colored text box used by seat badges and label annotations.
+// SAFETY: caller must pass a live single-threaded `ID2D1DeviceContext` and
+// matching `GpuResources`, plus UTF-16 text data that remains alive for each call.
 pub(super) unsafe fn draw_boxed_text(
     context: &ID2D1DeviceContext,
     resources: &GpuResources,
@@ -150,12 +165,16 @@ pub(super) unsafe fn draw_boxed_text(
     color: RgbaColor,
     alpha: f32,
 ) -> Result<(), OverlayError> {
+    // SAFETY: `resources.brush` is live and belongs to the same single-threaded
+    // context; the returned reference is used before any later `set_brush`.
     let background = unsafe { set_brush(resources, brush_color(color, alpha)) };
     let rounded = D2D1_ROUNDED_RECT {
         rect,
         radiusX: 4.0,
         radiusY: 4.0,
     };
+    // SAFETY: `context` and `background` are live Direct2D objects on this
+    // thread, and `rounded` is stack-owned for the duration of the call.
     unsafe { context.FillRoundedRectangle(&rounded, background) };
     if text.is_empty() {
         return Ok(());
@@ -169,6 +188,8 @@ pub(super) unsafe fn draw_boxed_text(
         b: 1.0,
         a: 1.0,
     };
+    // SAFETY: `resources.brush` is live and owned by this single-threaded
+    // context; `text_brush` is consumed by `DrawText` before the next call.
     let text_brush = unsafe { set_brush(resources, white) };
     let text_rect = D2D_RECT_F {
         left: rect.left + 6.0,
@@ -177,6 +198,9 @@ pub(super) unsafe fn draw_boxed_text(
         bottom: rect.bottom,
     };
     let wide: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: `wide` is a valid UTF-16 buffer alive until after `DrawText`
+    // returns, format/text_brush are live Direct2D objects, and `text_rect` is
+    // stack-owned; the slice is passed without an explicit length.
     unsafe {
         context.DrawText(
             &wide,

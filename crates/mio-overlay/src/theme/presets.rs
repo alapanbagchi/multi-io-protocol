@@ -7,11 +7,11 @@ use super::{BadgeSpec, BadgeStyle, CursorTheme, FillStyle, ShadowSpec};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemePreset {
     /// Sleek angular dart (default).
-    FigmaDart,
+    Dart,
     /// Classic operating-system arrow.
-    ClassicOs,
-    /// Rounded Fluent Windows 11 arrow.
-    FluentWin11,
+    ClassicArrow,
+    /// Rounded modern arrow.
+    ModernArrow,
     /// Dark-core classic arrow with seat-accent outline.
     DarkCore,
 }
@@ -21,12 +21,12 @@ impl ThemePreset {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         let name = name.trim();
-        if name.eq_ignore_ascii_case("figma-dart") {
-            Some(Self::FigmaDart)
-        } else if name.eq_ignore_ascii_case("classic-os") {
-            Some(Self::ClassicOs)
-        } else if name.eq_ignore_ascii_case("fluent-win11") {
-            Some(Self::FluentWin11)
+        if name.eq_ignore_ascii_case("dart") {
+            Some(Self::Dart)
+        } else if name.eq_ignore_ascii_case("classic-arrow") {
+            Some(Self::ClassicArrow)
+        } else if name.eq_ignore_ascii_case("modern-arrow") {
+            Some(Self::ModernArrow)
         } else if name.eq_ignore_ascii_case("dark-core") {
             Some(Self::DarkCore)
         } else {
@@ -38,8 +38,8 @@ impl ThemePreset {
     #[must_use]
     pub fn to_theme(self) -> CursorTheme {
         match self {
-            Self::FigmaDart => CursorTheme {
-                name: "figma-dart".to_string(),
+            Self::Dart => CursorTheme {
+                name: "dart".to_string(),
                 points: vec![[0.0, 0.0], [17.0, 6.7], [9.8, 8.9], [7.6, 16.1]],
                 fill: FillStyle::Accent,
                 outline_rgba: 0xFFFF_FFFF,
@@ -54,8 +54,8 @@ impl ThemePreset {
                 },
                 ..CursorTheme::preset_base()
             },
-            Self::ClassicOs => CursorTheme {
-                name: "classic-os".to_string(),
+            Self::ClassicArrow => CursorTheme {
+                name: "classic-arrow".to_string(),
                 points: vec![
                     [0.0, 0.0],
                     [0.0, 19.5],
@@ -75,8 +75,8 @@ impl ThemePreset {
                 },
                 ..CursorTheme::preset_base()
             },
-            Self::FluentWin11 => CursorTheme {
-                name: "fluent-win11".to_string(),
+            Self::ModernArrow => CursorTheme {
+                name: "modern-arrow".to_string(),
                 points: vec![
                     [0.0, 0.0],
                     [15.5, 11.2],

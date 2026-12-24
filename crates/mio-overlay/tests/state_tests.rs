@@ -229,3 +229,28 @@ fn remove_seat_removes_only_its_trails() {
     assert!(snapshot.trails.iter().all(|t| t.seat_id == 2));
     assert!(store.has_active_animations());
 }
+
+#[test]
+fn global_visibility_toggle_updates_snapshot_and_generation() {
+    let store = OverlayStateStore::new();
+    assert!(store.is_global_visible());
+    assert!(store.snapshot().global_visible);
+
+    let gen0 = store.generation();
+    store.set_global_visible(true);
+    assert_eq!(
+        store.generation(),
+        gen0,
+        "no-op toggle must not bump generation"
+    );
+
+    store.set_global_visible(false);
+    assert!(!store.is_global_visible());
+    assert!(!store.snapshot().global_visible);
+    assert_eq!(store.generation(), gen0 + 1);
+
+    store.set_global_visible(true);
+    assert!(store.is_global_visible());
+    assert!(store.snapshot().global_visible);
+    assert_eq!(store.generation(), gen0 + 2);
+}

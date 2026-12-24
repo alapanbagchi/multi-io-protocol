@@ -151,7 +151,7 @@ pub struct CursorTheme {
 
 impl Default for CursorTheme {
     fn default() -> Self {
-        ThemePreset::FigmaDart.to_theme()
+        ThemePreset::Dart.to_theme()
     }
 }
 

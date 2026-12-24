@@ -145,10 +145,12 @@ pub struct TeleportTrail {
 }
 
 /// Immutable snapshot rendered by the overlay thread.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OverlaySnapshot {
     /// Monotonically increasing snapshot generation.
     pub generation: u64,
+    /// Global visibility toggle for all overlay cursors, trails, and annotations.
+    pub global_visible: bool,
     /// Whether the overlay window should request capture exclusion.
     pub exclude_from_capture: bool,
     /// Active seat cursors.
@@ -159,4 +161,18 @@ pub struct OverlaySnapshot {
     pub trails: Vec<TeleportTrail>,
     /// Theme used by seats without a per-seat override.
     pub default_theme: CursorTheme,
+}
+
+impl Default for OverlaySnapshot {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            global_visible: true,
+            exclude_from_capture: false,
+            cursors: Vec::new(),
+            annotations: Vec::new(),
+            trails: Vec::new(),
+            default_theme: CursorTheme::default(),
+        }
+    }
 }

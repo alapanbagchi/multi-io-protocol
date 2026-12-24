@@ -1,6 +1,6 @@
 //! Direct3D11 + Direct2D + DirectComposition resource acquisition.
 
-use windows::core::{Interface, PCWSTR};
+use windows::core::Interface;
 use windows::Win32::Foundation::{BOOL, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::{
@@ -18,11 +18,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
-use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL,
-};
+use windows::Win32::Graphics::DirectWrite::{IDWriteFactory, IDWriteTextFormat};
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
 };
@@ -32,6 +28,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 
 use super::geometry::GeometryCache;
+use super::text_format::create_text_format;
 use crate::error::OverlayError;
 
 /// Owned GPU composition resources for one overlay window.
@@ -72,6 +69,8 @@ pub(super) fn try_create_resources(
     origin_x: f32,
     origin_y: f32,
 ) -> Option<GpuResources> {
+    // SAFETY: `hwnd` is a live overlay window, and all resources created here are
+    // returned in `GpuResources` and used only on this same UI thread.
     match unsafe { create_resources(hwnd, width, height, origin_x, origin_y) } {
         Ok(gpu) => Some(gpu),
         Err(error) => {
@@ -85,6 +84,8 @@ pub(super) fn try_create_resources(
 }
 
 /// Builds D3D11, DXGI swap-chain, Direct2D, DirectComposition, and text resources.
+// SAFETY: caller must pass a live overlay `HWND` owned by the current UI thread
+// and keep the returned resources on that same thread, since Direct2D is single-threaded.
 pub(super) unsafe fn create_resources(
     hwnd: HWND,
     width: u32,
@@ -98,6 +99,9 @@ pub(super) unsafe fn create_resources(
         D3D_FEATURE_LEVEL_10_1,
         D3D_FEATURE_LEVEL_10_0,
     ];
+    // SAFETY: `None` selects the default adapter, `feature_levels` is a valid
+    // borrowable slice, and the out-pointers target initialized stack locals whose
+    // interfaces are null-checked immediately below.
     unsafe {
         D3D11CreateDevice(
             None::<&IDXGIAdapter>,
@@ -118,7 +122,10 @@ pub(super) unsafe fn create_resources(
         .ok_or_else(|| OverlayError::Graphics("D3D11 context pointer was null".into()))?;
 
     let dxgi_device: IDXGIDevice = d3d_device.cast()?;
+    // SAFETY: `dxgi_device` is a live `IDXGIDevice` obtained from the D3D11 device.
     let dxgi_adapter = unsafe { dxgi_device.GetAdapter() }?;
+    // SAFETY: `dxgi_adapter` is a live DXGI adapter and `IDXGIFactory2` is a valid
+    // parent interface; the returned factory is a reference-counted COM pointer.
     let dxgi_factory: IDXGIFactory2 = unsafe { dxgi_adapter.GetParent() }?;
     let desc = DXGI_SWAP_CHAIN_DESC1 {
         Width: width.max(1),
@@ -136,24 +143,43 @@ pub(super) unsafe fn create_resources(
         AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
         Flags: 0,
     };
+    // SAFETY: `dxgi_factory` and `dxgi_device` are live; `desc` is a fully
+    // initialized composition swap-chain descriptor and no output is supplied.
     let swapchain = unsafe {
         dxgi_factory.CreateSwapChainForComposition(&dxgi_device, &desc, None::<&IDXGIOutput>)
     }?;
 
+    // SAFETY: `dxgi_device` is a live DXGI device suitable for DirectComposition.
     let dcomp_device: IDCompositionDevice = unsafe { DCompositionCreateDevice(&dxgi_device) }?;
+    // SAFETY: `dcomp_device` is live and `hwnd` is the overlay window created on
+    // this thread; `BOOL(1)` requests topmost composition targeting.
     let dcomp_target = unsafe { dcomp_device.CreateTargetForHwnd(hwnd, BOOL(1)) }?;
+    // SAFETY: `dcomp_device` is a live DirectComposition device.
     let dcomp_visual = unsafe { dcomp_device.CreateVisual() }?;
+    // SAFETY: all four interfaces are live COM objects; the swap chain becomes the
+    // visual content, the visual becomes the window target root, and `Commit`
+    // atomically applies that visual tree to the overlay window.
     unsafe {
         dcomp_visual.SetContent(&swapchain)?;
         dcomp_target.SetRoot(&dcomp_visual)?;
         dcomp_device.Commit()?;
     }
 
+    // SAFETY: single-threaded factory creation takes no borrowed inputs and
+    // returns a new COM interface owned by `GpuResources`.
     let d2d_factory: ID2D1Factory1 =
         unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }?;
+    // SAFETY: `d2d_factory` and `dxgi_device` are live on this UI thread, and the
+    // resulting Direct2D device shares the DXGI device's lifetime via COM ownership.
     let d2d_device = unsafe { d2d_factory.CreateDevice(&dxgi_device) }?;
+    // SAFETY: `d2d_device` is live and `D2D1_DEVICE_CONTEXT_OPTIONS_NONE` is a
+    // valid option flag for a single-threaded device context.
     let d2d_context = unsafe { d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) }?;
+    // SAFETY: `d2d_context` is a live Direct2D context owned by this UI thread;
+    // setting DPI only updates its rendering transform.
     unsafe { d2d_context.SetDpi(96.0, 96.0) };
+    // SAFETY: `d2d_context` is live, the white color is stack-owned and copied,
+    // and `None` requests no custom brush properties.
     let brush = unsafe {
         d2d_context.CreateSolidColorBrush(
             &D2D1_COLOR_F {
@@ -192,40 +218,14 @@ pub(super) unsafe fn create_resources(
 }
 
 /// Updates the reusable solid brush color and returns it for an immediate draw.
+// SAFETY: caller must pass `GpuResources` created on the current thread and must
+// use the returned brush reference before any other `set_brush` call mutates it.
 pub(super) unsafe fn set_brush(
     resources: &GpuResources,
     color: D2D1_COLOR_F,
 ) -> &ID2D1SolidColorBrush {
+    // SAFETY: `resources.brush` is a live `ID2D1SolidColorBrush` owned by the
+    // same single-threaded context, and `color` is copied into the brush.
     unsafe { resources.brush.SetColor(&color) };
     &resources.brush
-}
-
-fn create_text_format() -> Option<(IDWriteFactory, IDWriteTextFormat)> {
-    let factory: IDWriteFactory = match unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) } {
-        Ok(factory) => factory,
-        Err(error) => {
-            tracing::warn!(%error, "DirectWrite unavailable; overlay text will be skipped");
-            return None;
-        }
-    };
-    let family: Vec<u16> = "Segoe UI".encode_utf16().chain(Some(0)).collect();
-    let locale: Vec<u16> = "en-US".encode_utf16().chain(Some(0)).collect();
-    let format = unsafe {
-        factory.CreateTextFormat(
-            PCWSTR::from_raw(family.as_ptr()),
-            None::<&IDWriteFontCollection>,
-            DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL,
-            12.0,
-            PCWSTR::from_raw(locale.as_ptr()),
-        )
-    };
-    match format {
-        Ok(format) => Some((factory, format)),
-        Err(error) => {
-            tracing::warn!(%error, "DirectWrite CreateTextFormat failed; text skipped");
-            None
-        }
-    }
 }

@@ -16,10 +16,12 @@ use crate::theme::CursorTheme;
 
 const MAX_CACHED_GEOMETRIES: usize = 64;
 
+type CachedGeometry = (Vec<[f32; 2]>, ID2D1PathGeometry);
+
 /// GPU geometry cache keyed by the polygon fingerprint of each theme.
 pub(super) struct GeometryCache {
     factory: ID2D1Factory1,
-    paths: RefCell<HashMap<u64, ID2D1PathGeometry>>,
+    paths: RefCell<HashMap<u64, CachedGeometry>>,
     pub(super) round_stroke: ID2D1StrokeStyle,
 }
 
@@ -44,6 +46,8 @@ impl GeometryCache {
             dashStyle: D2D1_DASH_STYLE_SOLID,
             dashOffset: 0.0,
         };
+        // SAFETY: `base` is a live Direct2D factory and `props` is a fully
+        // initialized stroke-style descriptor; `None` passes no extra stroke array.
         let round_stroke = unsafe { base.CreateStrokeStyle(&props, None) }?;
         Ok(Self {
             factory: factory.clone(),
@@ -65,15 +69,17 @@ impl GeometryCache {
             )));
         }
         let key = theme.fingerprint();
-        if let Some(geometry) = self.paths.borrow().get(&key) {
-            return Ok(geometry.clone());
+        if let Some((cached_points, geometry)) = self.paths.borrow().get(&key) {
+            if cached_points.as_slice() == theme.points.as_slice() {
+                return Ok(geometry.clone());
+            }
         }
         let geometry = build_path(&self.factory, &theme.points)?;
         let mut paths = self.paths.borrow_mut();
         if paths.len() >= MAX_CACHED_GEOMETRIES {
             paths.clear();
         }
-        paths.insert(key, geometry.clone());
+        paths.insert(key, (theme.points.clone(), geometry.clone()));
         Ok(geometry)
     }
 }
@@ -83,9 +89,16 @@ fn build_path(
     points: &[[f32; 2]],
 ) -> Result<ID2D1PathGeometry, OverlayError> {
     let base: &ID2D1Factory = factory;
+    // SAFETY: `base` is a live Direct2D factory; `CreatePathGeometry` owns no
+    // borrowed inputs and returns a fresh geometry object.
     let geometry = unsafe { base.CreatePathGeometry() }?;
+    // SAFETY: `geometry` is a live Direct2D path geometry created just above;
+    // opening it yields the only sink that will populate it.
     let sink = unsafe { geometry.Open() }?;
     let vertices: Vec<D2D_POINT_2F> = points.iter().map(|&[x, y]| D2D_POINT_2F { x, y }).collect();
+    // SAFETY: `vertices` is validated to hold 3..=64 points and stays alive for
+    // the whole block; the sink is live, accepts one closed figure, and `Close`
+    // is deferenced before `vertices` is dropped.
     unsafe {
         sink.BeginFigure(vertices[0], D2D1_FIGURE_BEGIN_FILLED);
         sink.AddLines(&vertices[1..]);

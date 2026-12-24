@@ -6,9 +6,9 @@ use mio_overlay::{
 };
 
 const PRESETS: [ThemePreset; 4] = [
-    ThemePreset::FigmaDart,
-    ThemePreset::ClassicOs,
-    ThemePreset::FluentWin11,
+    ThemePreset::Dart,
+    ThemePreset::ClassicArrow,
+    ThemePreset::ModernArrow,
     ThemePreset::DarkCore,
 ];
 
@@ -22,12 +22,12 @@ fn all_presets_validate_and_roundtrip_through_json() {
         assert_eq!(theme, decoded, "roundtrip failed for {json}");
     }
 
-    let figma = ThemePreset::FigmaDart.to_theme();
-    assert_eq!(CursorTheme::default(), figma);
-    assert_eq!(figma.fill, FillStyle::Accent);
-    assert_eq!(figma.badge.style, BadgeStyle::SolidAccent);
+    let dart = ThemePreset::Dart.to_theme();
+    assert_eq!(CursorTheme::default(), dart);
+    assert_eq!(dart.fill, FillStyle::Accent);
+    assert_eq!(dart.badge.style, BadgeStyle::SolidAccent);
     assert_eq!(
-        figma.points,
+        dart.points,
         vec![[0.0, 0.0], [17.0, 6.7], [9.8, 8.9], [7.6, 16.1]]
     );
 
@@ -41,16 +41,16 @@ fn all_presets_validate_and_roundtrip_through_json() {
 #[test]
 fn parse_spec_handles_preset_names_and_inline_json() {
     assert_eq!(
-        CursorTheme::parse_spec("  Figma-Dart ").unwrap(),
-        ThemePreset::FigmaDart.to_theme()
+        CursorTheme::parse_spec("  Dart ").unwrap(),
+        ThemePreset::Dart.to_theme()
     );
     assert_eq!(
-        CursorTheme::parse_spec("classic-os").unwrap(),
-        ThemePreset::ClassicOs.to_theme()
+        CursorTheme::parse_spec("classic-arrow").unwrap(),
+        ThemePreset::ClassicArrow.to_theme()
     );
     assert_eq!(
-        CursorTheme::parse_spec("FLUENT-WIN11").unwrap(),
-        ThemePreset::FluentWin11.to_theme()
+        CursorTheme::parse_spec("MODERN-ARROW").unwrap(),
+        ThemePreset::ModernArrow.to_theme()
     );
     assert_eq!(
         CursorTheme::parse_spec("dark-core").unwrap(),

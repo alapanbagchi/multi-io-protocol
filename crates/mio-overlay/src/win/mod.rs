@@ -1,13 +1,18 @@
 //! Windows overlay renderer thread and RAII overlay window/graphics helpers.
 
+mod annotation_paint;
+mod badge_paint;
 mod draw;
 mod events;
 mod geometry;
 mod gpu;
 mod paint;
+mod text_format;
 mod theme_paint;
 mod trail_paint;
+mod virtual_desktop;
 mod window;
+mod window_proc;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, SyncSender};

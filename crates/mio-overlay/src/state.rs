@@ -100,12 +100,15 @@ impl OverlayStateStore {
         })
     }
 
+    /// Replaces the default cursor theme used by seats without a per-seat override.
     pub fn set_default_theme(&self, theme: CursorTheme) {
         self.mutate(|snapshot| {
             snapshot.default_theme = theme;
             true
         });
     }
+
+    /// Sets or clears a per-seat cursor theme override. Returns `false` if the seat is unknown.
     pub fn set_seat_theme(&self, seat_id: u32, theme: Option<CursorTheme>) -> bool {
         self.mutate(|snapshot| {
             if let Some(seat) = snapshot.cursors.iter_mut().find(|c| c.seat_id == seat_id) {
@@ -115,6 +118,23 @@ impl OverlayStateStore {
                 false
             }
         })
+    }
+
+    /// Toggles global visibility for all rendered cursors, trails, and annotations.
+    pub fn set_global_visible(&self, visible: bool) {
+        self.mutate(|snapshot| {
+            if snapshot.global_visible == visible {
+                return false;
+            }
+            snapshot.global_visible = visible;
+            true
+        });
+    }
+
+    /// Returns whether the overlay is globally visible.
+    #[must_use]
+    pub fn is_global_visible(&self) -> bool {
+        self.snapshot.read().global_visible
     }
 
     /// Removes a seat cursor and all of that seat's annotations and trails.

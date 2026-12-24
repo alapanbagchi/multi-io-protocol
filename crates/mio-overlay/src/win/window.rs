@@ -3,17 +3,18 @@
 use std::mem::size_of;
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, KillTimer, RegisterClassExW,
-    SetTimer, SetWindowDisplayAffinity, SetWindowPos, ShowWindow, HTTRANSPARENT, HWND_TOPMOST,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCHITTEST, WNDCLASSEXW,
+    CreateWindowExW, DestroyWindow, KillTimer, RegisterClassExW, SetTimer,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW,
     WNDCLASS_STYLES, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
+use super::virtual_desktop::current_bounds;
+use super::window_proc::wnd_proc;
 use crate::error::OverlayError;
 
 const CLASS_NAME: &[u16] = &[
@@ -40,11 +41,14 @@ pub(super) struct OverlayWindow {
 impl OverlayWindow {
     /// Creates the overlay window on the calling thread.
     pub(super) fn create() -> Result<Self, OverlayError> {
-        let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-        let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-        let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
-        let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
+        let bounds = current_bounds();
+        let origin_x = bounds.origin_x;
+        let origin_y = bounds.origin_y;
+        let width = bounds.width;
+        let height = bounds.height;
 
+        // SAFETY: `GetModuleHandleW(None)` takes a null module name to request
+        // the current executable module handle and dereferences no pointers.
         let module = unsafe { GetModuleHandleW(None) }
             .map_err(|e| OverlayError::Window(format!("GetModuleHandleW failed: {e}")))?;
         let hinstance: HINSTANCE = module.into();
@@ -60,6 +64,9 @@ impl OverlayWindow {
         };
         // A zero atom can also mean the class already exists; CreateWindowExW
         // below reports the definitive error in that case.
+        // SAFETY: `wnd_class` is fully initialized with a static NUL-terminated
+        // class name and the live `wnd_proc` function pointer, and the struct is
+        // passed by reference only for the duration of the call.
         let _ = unsafe { RegisterClassExW(&wnd_class) };
 
         // DirectComposition presents a premultiplied-alpha swapchain directly to DWM via
@@ -67,6 +74,9 @@ impl OverlayWindow {
         // WS_EX_TRANSPARENT plus WM_NCHITTEST -> HTTRANSPARENT keeps the window click-through.
         let base = WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
         let ex_style = base | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+        // SAFETY: the class name/title are static NUL-terminated UTF-16 strings,
+        // `hinstance` is the module handle obtained above, parent/menu are null,
+        // and the window is created on this thread with valid virtual-desktop bounds.
         let hwnd = unsafe {
             CreateWindowExW(
                 ex_style,
@@ -94,10 +104,16 @@ impl OverlayWindow {
             capture_excluded: false,
             last_exclusion_request: None,
         };
+        // SAFETY: `hwnd` is the live window created above on this thread, and
+        // setting a timer with a null callback posts `WM_TIMER` to its queue.
         if unsafe { SetTimer(hwnd, TIMER_ID, FRAME_INTERVAL_MS, None) } == 0 {
             return Err(OverlayError::Window("SetTimer failed".into()));
         }
+        // SAFETY: `hwnd` is the live overlay window and `SW_SHOWNOACTIVATE`
+        // shows it without stealing focus or activating it.
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        // SAFETY: `hwnd` is live, `HWND_TOPMOST` is the documented topmost
+        // sentinel, and the flags position/show the window without activation.
         unsafe {
             SetWindowPos(
                 hwnd,
@@ -135,10 +151,11 @@ impl OverlayWindow {
 
     /// Refreshes virtual-desktop bounds and repositions the overlay if they changed.
     pub(super) fn sync_virtual_desktop_bounds(&mut self) -> bool {
-        let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-        let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-        let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1) as u32;
-        let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1) as u32;
+        let bounds = current_bounds();
+        let origin_x = bounds.origin_x;
+        let origin_y = bounds.origin_y;
+        let width = bounds.width as u32;
+        let height = bounds.height as u32;
         if origin_x as f32 == self.origin_x
             && origin_y as f32 == self.origin_y
             && width == self.width
@@ -150,6 +167,8 @@ impl OverlayWindow {
         self.origin_y = origin_y as f32;
         self.width = width;
         self.height = height;
+        // SAFETY: `self.hwnd` is the live window owned by this thread and the
+        // bounds were freshly queried from system metrics; flags avoid activation.
         if let Err(error) = unsafe {
             SetWindowPos(
                 self.hwnd,
@@ -180,6 +199,8 @@ impl OverlayWindow {
         } else {
             WDA_NONE
         };
+        // SAFETY: `self.hwnd` is a live top-level overlay window created on this
+        // thread and `affinity` is one of `WDA_NONE`/`WDA_EXCLUDEFROMCAPTURE`.
         match unsafe { SetWindowDisplayAffinity(self.hwnd, affinity) } {
             Ok(()) => {
                 self.capture_excluded = exclude;
@@ -202,22 +223,13 @@ impl OverlayWindow {
 impl Drop for OverlayWindow {
     fn drop(&mut self) {
         if !self.hwnd.is_invalid() {
+            // SAFETY: `self.hwnd` is a live window owned by this thread and the
+            // timer id matches the one armed in `create`; destroying the window
+            // invalidates the handle afterward, and `Drop` runs only once.
             unsafe {
                 let _ = KillTimer(self.hwnd, TIMER_ID);
                 let _ = DestroyWindow(self.hwnd);
             }
         }
     }
-}
-
-unsafe extern "system" fn wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    if msg == WM_NCHITTEST {
-        return LRESULT(HTTRANSPARENT as isize);
-    }
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }

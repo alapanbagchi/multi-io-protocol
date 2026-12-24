@@ -1,3 +1,5 @@
+//! Broker handlers for window inspection, topology updates, and broker status queries.
+
 use mio_proto::{
     ElementTree, InspectWindow, Message, TargetKind, WorkspaceTopologyChanged, INVALID_ID,
     MAX_INSPECT_DEPTH, MAX_INSPECT_ELEMENTS,

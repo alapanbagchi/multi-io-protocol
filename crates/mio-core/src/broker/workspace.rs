@@ -1,6 +1,8 @@
+//! Broker handlers for workspace lifecycle, target capture, and shared-memory rings.
+
 use mio_proto::{
     CaptureTarget, CreateWorkspace, DestroyWorkspace, Message, OpenShmRing, TargetKind,
-    WorkspaceCreated, DEFAULT_SHM_CAPACITY, INVALID_ID, MAX_SHM_CAPACITY,
+    WorkspaceCreated, WorkspaceKind, DEFAULT_SHM_CAPACITY, INVALID_ID, MAX_SHM_CAPACITY,
     SHARED_DESKTOP_WORKSPACE_ID,
 };
 
@@ -96,6 +98,12 @@ impl Broker {
         req_seq: u32,
         req: CreateWorkspace,
     ) -> Vec<OutgoingMessage> {
+        if req.kind == WorkspaceKind::SharedDesktop {
+            let err = CoreError::InvalidPayload(
+                "cannot create a second shared desktop workspace".to_owned(),
+            );
+            return vec![error_message(session_id, req_seq, INVALID_ID, &err)];
+        }
         match self.backend.create_workspace(&req) {
             Ok(workspace) => vec![OutgoingMessage::response(
                 session_id,
@@ -112,7 +120,7 @@ impl Broker {
     }
 
     pub(super) fn handle_destroy_workspace(
-        &self,
+        &mut self,
         session_id: u32,
         req_seq: u32,
         req: DestroyWorkspace,
@@ -121,6 +129,15 @@ impl Broker {
             let err =
                 CoreError::InvalidPayload("cannot destroy shared desktop workspace".to_owned());
             return vec![error_message(session_id, req_seq, INVALID_ID, &err)];
+        }
+        let hosted_seats: Vec<u32> = self
+            .seats
+            .values()
+            .filter(|seat| seat.workspace_id == req.workspace_id)
+            .map(|seat| seat.seat_id)
+            .collect();
+        for seat_id in hosted_seats {
+            self.teardown_seat(seat_id);
         }
         match self.backend.destroy_workspace(req.workspace_id) {
             Ok(()) => Vec::new(),

@@ -1,18 +1,21 @@
+//! Integration tests for the MIO core broker, leases, region locks, and dead-man release.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use mio_core::{
     BackendError, BoundTarget, Broker, BrokerConfig, DispatchContext, DispatchOutcome,
-    NoopOverlaySink, OverlaySink, PlatformBackend, PolicyConfig, RateLimitConfig, TargetProbe,
-    TargetSecurityInfo,
+    NoopOverlaySink, OverlayAnnotation, OverlaySink, PlatformBackend, PolicyConfig,
+    RateLimitConfig, TargetProbe, TargetSecurityInfo,
 };
 use mio_proto::{
     AcquireRegionLock, AnnotationKind, BindTarget, CaptureFrame, CaptureTarget, CreateSeat,
     CreateWorkspace, DeliveryTier, DestroySeat, DestroyWorkspace, ErrorCode, Hello, InputFrame,
     InputOp, KeyState, LeaseMode, Message, MouseButton, OpenShmRing, OsKind, OverlayConfig, Rect,
     Region, RegionLockAck, ShmRingReady, TargetKind, TextCommitMode, TouchPhase, TransferLease,
-    UiElementInfo, WindowInfo, WorkspaceInfo, WorkspaceKind, CAP_ALL, DEFAULT_SHM_CAPACITY,
-    MAX_SHM_CAPACITY, SEAT_FLAG_AUTO_RESUME, SHARED_DESKTOP_WORKSPACE_ID,
+    UiElementInfo, WindowInfo, WorkspaceInfo, WorkspaceKind, CAP_ALL, CAP_POINTER_ABS,
+    DEFAULT_SHM_CAPACITY, MAX_SHM_CAPACITY, SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK,
+    SEAT_FLAG_AUTO_RESUME, SEAT_FLAG_REQUIRE_CONCURRENT_FOCUS, SHARED_DESKTOP_WORKSPACE_ID,
 };
 use parking_lot::Mutex;
 
@@ -205,9 +208,17 @@ impl PlatformBackend for MockBackend {
     fn resolve_target(
         &self,
         _workspace_id: u32,
-        _kind: TargetKind,
+        kind: TargetKind,
         target_ref: &[u8],
     ) -> Result<TargetProbe, BackendError> {
+        if kind == TargetKind::None {
+            return Ok(TargetProbe {
+                target: BoundTarget::workspace_wide(),
+                security: TargetSecurityInfo::default(),
+                suggested_tier: DeliveryTier::SyntheticPointer,
+                capabilities: CAP_ALL,
+            });
+        }
         self.inner
             .lock()
             .probes
@@ -337,17 +348,23 @@ impl PlatformBackend for MockBackend {
         let workspace_id = inner.next_workspace_id;
         inner.next_workspace_id += 1;
         inner.created_workspaces.push(req.clone());
-        Ok(WorkspaceInfo {
+        let workspace = WorkspaceInfo {
             workspace_id,
             kind: req.kind,
             capabilities: CAP_ALL,
             regions: Vec::new(),
             capture_descriptor: Some(format!("mock-capture-{workspace_id}")),
-        })
+        };
+        inner.workspaces.push(workspace.clone());
+        Ok(workspace)
     }
 
     fn destroy_workspace(&self, workspace_id: u32) -> Result<(), BackendError> {
-        self.inner.lock().destroyed_workspaces.push(workspace_id);
+        let mut inner = self.inner.lock();
+        inner
+            .workspaces
+            .retain(|workspace| workspace.workspace_id != workspace_id);
+        inner.destroyed_workspaces.push(workspace_id);
         Ok(())
     }
 }
@@ -381,20 +398,10 @@ impl OverlaySink for RecordingOverlay {
 
     fn update_status(&self, _seat_id: u32, _yielded: bool, _policy_blocked: bool) {}
 
-    #[allow(clippy::too_many_arguments)]
-    fn annotate(
-        &self,
-        seat_id: u32,
-        region_id: u32,
-        _kind: AnnotationKind,
-        _x: f32,
-        _y: f32,
-        _w: f32,
-        _h: f32,
-        _ttl_ms: u32,
-        _text: &str,
-    ) {
-        self.annotations.lock().push((seat_id, region_id));
+    fn annotate(&self, annotation: OverlayAnnotation<'_>) {
+        self.annotations
+            .lock()
+            .push((annotation.seat_id, annotation.region_id));
     }
 
     fn remove_seat(&self, _seat_id: u32) {}
@@ -735,7 +742,7 @@ fn dead_man_release_on_human_activity_yield() {
 #[test]
 fn dead_man_release_on_policy_blocked() {
     let backend = Arc::new(MockBackend::new());
-    backend.set_probe(b"benign", probe(100, "notepad.exe", "notepad.exe"));
+    backend.set_probe(b"benign", probe(100, "editor.exe", "editor.exe"));
     backend.set_probe(b"protected", {
         let mut p = probe(101, "game.exe", "game.exe");
         p.security.is_protected_process = true;
@@ -915,7 +922,7 @@ fn dead_man_release_on_heartbeat_timeout() {
 #[test]
 fn lease_contention_and_exclusive_preempt_revocation() {
     let backend = Arc::new(MockBackend::new());
-    backend.set_probe(b"win100", probe(100, "notepad.exe", "notepad.exe"));
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
     let mut broker = broker_with(BrokerConfig::default(), &backend);
     let (session_a, _) = connect(&mut broker, 60_000, 0);
     let (session_b, _) = connect(&mut broker, 60_000, 0);
@@ -1701,7 +1708,7 @@ fn capture_target_is_policy_gated_and_routed() {
     let backend = Arc::new(MockBackend::new());
     backend.set_probe(
         &100u64.to_le_bytes(),
-        probe(100, "notepad.exe", "notepad.exe"),
+        probe(100, "editor.exe", "editor.exe"),
     );
     backend.set_probe(
         &101u64.to_le_bytes(),
@@ -1876,7 +1883,7 @@ fn open_shm_ring_and_workspace_lifecycle_routing() {
 #[test]
 fn atomic_transfer_lease_hands_exclusive_window_between_seats() {
     let backend = Arc::new(MockBackend::new());
-    backend.set_probe(b"win100", probe(100, "notepad.exe", "notepad.exe"));
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
     let mut broker = broker_with(BrokerConfig::default(), &backend);
     let (session_a, _) = connect(&mut broker, 60_000, 0);
     let (session_b, _) = connect(&mut broker, 60_000, 0);
@@ -1966,7 +1973,7 @@ fn atomic_transfer_lease_hands_exclusive_window_between_seats() {
 #[test]
 fn region_locks_partition_window_and_release_on_empty_and_destroy() {
     let backend = Arc::new(MockBackend::new());
-    backend.set_probe(b"win100", probe(100, "notepad.exe", "notepad.exe"));
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
     let mut broker = broker_with(BrokerConfig::default(), &backend);
     let (session_a, _) = connect(&mut broker, 60_000, 0);
     let (session_b, _) = connect(&mut broker, 60_000, 0);
@@ -2128,4 +2135,441 @@ fn region_locks_partition_window_and_release_on_empty_and_destroy() {
         110,
     ));
     assert_ne!(lock_b_again, 0);
+}
+
+#[test]
+fn emergency_stop_blocks_new_seats_and_bind_target() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_id, _) = connect(&mut broker, 60_000, 0);
+
+    let _ = broker.trigger_emergency_stop(10);
+
+    let seat_id = create_seat(&mut broker, session_id, 0, 20);
+    let denied = submit(
+        &mut broker,
+        session_id,
+        3,
+        seat_id,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 10.0,
+            y: 10.0,
+        }],
+        30,
+    );
+    assert_eq!(wire_error(&denied), Some(ErrorCode::SeatYielded));
+
+    let bound = bind_window(
+        &mut broker,
+        session_id,
+        4,
+        seat_id,
+        b"win100",
+        LeaseMode::Exclusive,
+        40,
+    );
+    assert_eq!(wire_error(&bound), None);
+
+    let still_denied = submit(
+        &mut broker,
+        session_id,
+        5,
+        seat_id,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 15.0,
+            y: 15.0,
+        }],
+        50,
+    );
+    assert_eq!(wire_error(&still_denied), Some(ErrorCode::SeatYielded));
+
+    let _ = broker.reset_emergency_stop();
+    let allowed = submit(
+        &mut broker,
+        session_id,
+        6,
+        seat_id,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 20.0,
+            y: 20.0,
+        }],
+        60,
+    );
+    assert_eq!(wire_error(&allowed), None);
+}
+
+#[test]
+fn rebind_preserves_base_caps_and_releases_previous_window_lease() {
+    let backend = Arc::new(MockBackend::new());
+    let mut narrow = probe(100, "editor.exe", "editor.exe");
+    narrow.capabilities = CAP_POINTER_ABS;
+    let full = probe(200, "editor.exe", "editor.exe");
+    backend.set_probe(b"narrow", narrow);
+    backend.set_probe(b"full", full);
+
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_a, _) = connect(&mut broker, 60_000, 0);
+    let (session_b, _) = connect(&mut broker, 60_000, 0);
+    let seat_a = create_seat(&mut broker, session_a, 0, 0);
+    let seat_b = create_seat(&mut broker, session_b, 0, 0);
+
+    let bound_narrow = bind_window(
+        &mut broker,
+        session_a,
+        3,
+        seat_a,
+        b"narrow",
+        LeaseMode::Exclusive,
+        10,
+    );
+    match &bound_narrow[0].message {
+        Message::TargetBound(bound) => assert_eq!(bound.granted_caps, CAP_POINTER_ABS),
+        other => panic!("unexpected: {other:?}"),
+    }
+
+    // Rebind seat_a to full-capability window 200; must regain full base caps
+    // and release its exclusive lease on window 100.
+    let bound_full = bind_window(
+        &mut broker,
+        session_a,
+        4,
+        seat_a,
+        b"full",
+        LeaseMode::Exclusive,
+        20,
+    );
+    match &bound_full[0].message {
+        Message::TargetBound(bound) => assert_eq!(bound.granted_caps, CAP_ALL),
+        other => panic!("unexpected: {other:?}"),
+    }
+
+    // Seat B can now acquire exclusive lease on window 100 without conflict.
+    let bound_b = bind_window(
+        &mut broker,
+        session_b,
+        5,
+        seat_b,
+        b"narrow",
+        LeaseMode::Exclusive,
+        30,
+    );
+    assert_eq!(wire_error(&bound_b), None);
+
+    // Unbinding seat_a (TargetKind::None) must release its lease on window 200.
+    let unbind = broker.handle_message(
+        session_a,
+        6,
+        Message::BindTarget(BindTarget {
+            seat_id: seat_a,
+            target_kind: TargetKind::None,
+            target_ref: Vec::new(),
+            lease_mode: LeaseMode::None,
+        }),
+        40,
+    );
+    assert_eq!(wire_error(&unbind), None);
+
+    let bound_b_full = bind_window(
+        &mut broker,
+        session_b,
+        7,
+        seat_b,
+        b"full",
+        LeaseMode::Exclusive,
+        50,
+    );
+    assert_eq!(wire_error(&bound_b_full), None);
+}
+
+#[test]
+fn shared_read_only_blocks_exclusive_and_is_evicted_by_preempt() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_a, _) = connect(&mut broker, 60_000, 0);
+    let (session_b, _) = connect(&mut broker, 60_000, 0);
+    let seat_a = create_seat(&mut broker, session_a, 0, 0);
+    let seat_b = create_seat(&mut broker, session_b, 0, 0);
+
+    let shared_a = bind_window(
+        &mut broker,
+        session_a,
+        3,
+        seat_a,
+        b"win100",
+        LeaseMode::SharedReadOnly,
+        10,
+    );
+    assert_eq!(wire_error(&shared_a), None);
+
+    let blocked_b = bind_window(
+        &mut broker,
+        session_b,
+        4,
+        seat_b,
+        b"win100",
+        LeaseMode::Exclusive,
+        20,
+    );
+    assert_eq!(wire_error(&blocked_b), Some(ErrorCode::LeaseContested));
+
+    let preempt_b = bind_window(
+        &mut broker,
+        session_b,
+        5,
+        seat_b,
+        b"win100",
+        LeaseMode::ExclusivePreempt,
+        30,
+    );
+    assert_eq!(wire_error(&preempt_b), None);
+    assert!(preempt_b.iter().any(|msg| matches!(
+        msg.message,
+        Message::SeatYield(mio_proto::SeatYield {
+            seat_id,
+            reason: mio_proto::YieldReason::LeaseRevoked,
+            ..
+        }) if seat_id == seat_a
+    )));
+}
+
+#[test]
+fn conflicting_serialized_and_concurrent_seat_flags_are_rejected() {
+    let backend = Arc::new(MockBackend::new());
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_id, _) = connect(&mut broker, 60_000, 0);
+    let out = broker.handle_message(
+        session_id,
+        2,
+        Message::CreateSeat(CreateSeat {
+            workspace_id: SHARED_DESKTOP_WORKSPACE_ID,
+            label: "conflicting".to_owned(),
+            requested_caps: CAP_ALL,
+            flags: SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK | SEAT_FLAG_REQUIRE_CONCURRENT_FOCUS,
+            overlay: OverlayConfig::default(),
+        }),
+        10,
+    );
+    assert_eq!(wire_error(&out), Some(ErrorCode::InvalidPayload));
+}
+
+#[test]
+fn region_access_tracks_pointer_move_rel_and_button_in_single_frame() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_a, _) = connect(&mut broker, 60_000, 0);
+    let (session_b, _) = connect(&mut broker, 60_000, 0);
+    let seat_a = create_seat(&mut broker, session_a, 0, 0);
+    let seat_b = create_seat(&mut broker, session_b, 0, 0);
+
+    let _ = bind_window(
+        &mut broker,
+        session_a,
+        3,
+        seat_a,
+        b"win100",
+        LeaseMode::None,
+        10,
+    );
+    let _ = bind_window(
+        &mut broker,
+        session_b,
+        4,
+        seat_b,
+        b"win100",
+        LeaseMode::None,
+        10,
+    );
+
+    // Seat A locks x in [100, 200), y in [0, 200).
+    let lock = acquire_region(
+        &mut broker,
+        session_a,
+        5,
+        seat_a,
+        100,
+        Rect {
+            x: 100,
+            y: 0,
+            width: 100,
+            height: 200,
+        },
+        20,
+    );
+    assert_eq!(wire_error(&lock), None);
+
+    // Move Seat B to (50, 50) outside Seat A's lock.
+    let ok_move = submit(
+        &mut broker,
+        session_b,
+        6,
+        seat_b,
+        vec![InputOp::PointerMoveAbs {
+            region_id: 1,
+            x: 50.0,
+            y: 50.0,
+        }],
+        30,
+    );
+    assert_eq!(wire_error(&ok_move), None);
+
+    // Relative move by (+80, 0) lands at (130, 50) inside Seat A's lock,
+    // followed by a button press in the same atomic frame: must be rejected.
+    let rel_into_lock = submit(
+        &mut broker,
+        session_b,
+        7,
+        seat_b,
+        vec![
+            InputOp::PointerMoveRel { dx: 80.0, dy: 0.0 },
+            InputOp::PointerButton {
+                button: MouseButton::Left,
+                state: KeyState::Down,
+            },
+        ],
+        40,
+    );
+    assert_eq!(wire_error(&rel_into_lock), Some(ErrorCode::LeaseContested));
+}
+
+#[test]
+fn transfer_lease_rejects_cross_workspace_and_flushes_recipient_old_target() {
+    let backend = Arc::new(MockBackend::new());
+    backend.set_probe(b"win100", probe(100, "editor.exe", "editor.exe"));
+    backend.set_probe(b"win200", probe(200, "browser.exe", "browser.exe"));
+    let mut broker = broker_with(BrokerConfig::default(), &backend);
+    let (session_id, _) = connect(&mut broker, 60_000, 0);
+
+    // Creating a second SharedDesktop workspace must be rejected.
+    let bad_shared = broker.handle_message(
+        session_id,
+        1,
+        Message::CreateWorkspace(CreateWorkspace {
+            kind: WorkspaceKind::SharedDesktop,
+            width: 1280,
+            height: 720,
+            scale_fp16: 65_536,
+            label: "dup-shared".to_owned(),
+        }),
+        2,
+    );
+    assert_eq!(wire_error(&bad_shared), Some(ErrorCode::InvalidPayload));
+
+    // Provision a second isolated workspace.
+    let created = broker.handle_message(
+        session_id,
+        2,
+        Message::CreateWorkspace(CreateWorkspace {
+            kind: WorkspaceKind::IsolatedSession,
+            width: 1280,
+            height: 720,
+            scale_fp16: 65_536,
+            label: "iso".to_owned(),
+        }),
+        5,
+    );
+    let iso_ws = created
+        .iter()
+        .find_map(|m| match &m.message {
+            Message::WorkspaceCreated(ws) => Some(ws.workspace.workspace_id),
+            _ => None,
+        })
+        .expect("isolated workspace created");
+
+    let seat_shared = create_seat(&mut broker, session_id, 0, 10);
+    let seat_other_shared = create_seat(&mut broker, session_id, 0, 10);
+    let iso_seat_out = broker.handle_message(
+        session_id,
+        3,
+        Message::CreateSeat(CreateSeat {
+            workspace_id: iso_ws,
+            label: "iso-seat".to_owned(),
+            requested_caps: CAP_ALL,
+            flags: 0,
+            overlay: OverlayConfig::default(),
+        }),
+        10,
+    );
+    let seat_iso = iso_seat_out
+        .iter()
+        .find_map(|m| match &m.message {
+            Message::SeatCreated(s) => Some(s.seat_id),
+            _ => None,
+        })
+        .expect("iso seat");
+
+    let _ = bind_window(
+        &mut broker,
+        session_id,
+        4,
+        seat_shared,
+        b"win100",
+        LeaseMode::Exclusive,
+        15,
+    );
+    let cross_ws = broker.handle_message(
+        session_id,
+        5,
+        Message::TransferLease(TransferLease {
+            from_seat_id: seat_shared,
+            to_seat_id: seat_iso,
+            window_id: 100,
+        }),
+        20,
+    );
+    assert_eq!(wire_error(&cross_ws), Some(ErrorCode::InvalidPayload));
+
+    // Bind recipient to win200 and hold a button down; transferring win100 to it
+    // must flush dead-man release on win200 before rebinding it to win100.
+    let _ = bind_window(
+        &mut broker,
+        session_id,
+        6,
+        seat_other_shared,
+        b"win200",
+        LeaseMode::Exclusive,
+        25,
+    );
+    let _ = submit(
+        &mut broker,
+        session_id,
+        7,
+        seat_other_shared,
+        vec![InputOp::PointerButton {
+            button: MouseButton::Left,
+            state: KeyState::Down,
+        }],
+        30,
+    );
+    let transferred = broker.handle_message(
+        session_id,
+        8,
+        Message::TransferLease(TransferLease {
+            from_seat_id: seat_shared,
+            to_seat_id: seat_other_shared,
+            window_id: 100,
+        }),
+        35,
+    );
+    assert_eq!(wire_error(&transferred), None);
+    let releases = backend.releases();
+    assert!(releases
+        .iter()
+        .any(|r| r.seat_id == seat_other_shared && r.target.window_id == Some(200)));
+
+    // Destroying the isolated workspace tears down its hosted seats.
+    let _ = broker.handle_message(
+        session_id,
+        9,
+        Message::DestroyWorkspace(DestroyWorkspace {
+            workspace_id: iso_ws,
+        }),
+        40,
+    );
+    assert!(backend.destroyed_seats().contains(&seat_iso));
 }

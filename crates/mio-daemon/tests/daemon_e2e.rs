@@ -10,10 +10,29 @@ use mio_proto::{
     REGION_FLAG_PRIMARY, SHARED_DESKTOP_WORKSPACE_ID,
 };
 
+fn test_daemon_args(pipe: String) -> DaemonArgs {
+    DaemonArgs {
+        pipe,
+        config: None,
+        no_overlay: true,
+        no_human_watcher: true,
+        no_tray: true,
+        idle_threshold_ms: 1500,
+        uia_timeout_ms: 500,
+        privacy_redact: true,
+        log_level: "warn".to_owned(),
+        cursor_theme: "dart".to_owned(),
+        cursor_theme_file: None,
+        auth_token: None,
+        auth_token_file: None,
+        audit_log: None,
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn daemon_end_to_end_lifecycle() {
     let pipe = format!(r"\\.\pipe\mio-daemon-e2e-{}", process::id());
-    let handle = run_daemon(DaemonArgs::for_test(pipe.clone()))
+    let handle = run_daemon(test_daemon_args(pipe.clone()))
         .await
         .expect("start daemon");
 
@@ -136,7 +155,7 @@ fn run_client(endpoint: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn daemon_auth_token_rejects_missing_and_wrong_tokens() {
     let pipe = format!(r"\\.\pipe\mio-daemon-auth-{}", process::id());
-    let mut args = DaemonArgs::for_test(pipe.clone());
+    let mut args = test_daemon_args(pipe.clone());
     args.auth_token = Some("correct-secret".to_owned());
     let handle = run_daemon(args).await.expect("start auth daemon");
 

@@ -40,6 +40,25 @@ const WINDOW_HEIGHT: i32 = 260;
 const BUTTON_ID: usize = 101;
 const MK_LBUTTON: usize = 0x0001;
 
+fn test_daemon_args(pipe: String) -> DaemonArgs {
+    DaemonArgs {
+        pipe,
+        config: None,
+        no_overlay: true,
+        no_human_watcher: true,
+        no_tray: true,
+        idle_threshold_ms: 1500,
+        uia_timeout_ms: 500,
+        privacy_redact: true,
+        log_level: "warn".to_owned(),
+        cursor_theme: "dart".to_owned(),
+        cursor_theme_file: None,
+        auth_token: None,
+        auth_token_file: None,
+        audit_log: None,
+    }
+}
+
 #[derive(Debug, Default)]
 struct WindowStats {
     clicks: AtomicU32,
@@ -483,7 +502,7 @@ async fn concurrent_two_window_sessions_do_not_crosstalk() {
     let top_a = window_a.hwnd;
 
     let pipe = format!(r"\\.\pipe\mio-concurrent-{}", process::id());
-    let handle = run_daemon(DaemonArgs::for_test(pipe.clone()))
+    let handle = run_daemon(test_daemon_args(pipe.clone()))
         .await
         .expect("start daemon");
 
@@ -676,7 +695,7 @@ async fn concurrent_multi_mouse_and_multi_keyboard_two_windows() {
     let window_b = TestWindow::spawn("MIO-Multi-Window-B", 520, 360);
 
     let pipe = format!(r"\\.\pipe\mio-concurrent-multi-{}", process::id());
-    let handle = run_daemon(DaemonArgs::for_test(pipe.clone()))
+    let handle = run_daemon(test_daemon_args(pipe.clone()))
         .await
         .expect("start multi daemon");
 

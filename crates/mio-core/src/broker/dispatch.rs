@@ -1,7 +1,10 @@
-use mio_proto::{
-    DeliveryTier, DeliveryTierChanged, InputOp, Message, PolicyBlocked, PolicyReason,
-    TierChangeReason, SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK,
-};
+//! Broker handler for input frame validation, policy checks, and dispatch.
+
+mod complete;
+
+use complete::complete_dispatch;
+
+use mio_proto::{Message, PolicyBlocked, PolicyReason, SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK};
 
 use super::helpers::{count_rate_units, probe_policy_if_unbound, try_recover_policy_blocked};
 use super::{error_message, Broker, OutgoingMessage};
@@ -31,6 +34,29 @@ impl Broker {
         if let Err(err) = frame.validate() {
             let err = CoreError::InvalidPayload(err.to_string());
             return vec![error_message(session_id, req_seq, seat_id, &err)];
+        }
+        if self.arbitrator.is_emergency_stopped() {
+            return vec![error_message(
+                session_id,
+                req_seq,
+                seat_id,
+                &CoreError::SeatYielded,
+            )];
+        }
+        if workspace_id == self.arbitrator.config().shared_desktop_workspace_id
+            && self.arbitrator.should_shared_desktop_yield(now_ns)
+        {
+            self.execute_dead_man_release(seat_id);
+            if let Some(seat) = self.seats.get_mut(&seat_id) {
+                seat.lifecycle = SeatLifecycle::Yielded;
+            }
+            self.overlay.update_status(seat_id, true, false);
+            return vec![error_message(
+                session_id,
+                req_seq,
+                seat_id,
+                &CoreError::SeatYielded,
+            )];
         }
         match lifecycle {
             SeatLifecycle::Yielded => {
@@ -133,98 +159,14 @@ impl Broker {
             }
         };
 
-        let mut tier_event = None;
-        if let Some(seat) = self.seats.get_mut(&seat_id) {
-            for op in &frame.ops {
-                seat.dead_man.record_op(op);
-            }
-            seat.cursor_region_id = outcome.new_cursor_region_id;
-            seat.cursor_x = outcome.new_cursor_x;
-            seat.cursor_y = outcome.new_cursor_y;
-            if seat.lifecycle == SeatLifecycle::Created {
-                seat.lifecycle = SeatLifecycle::Active;
-            }
-            if seat.resolved_tier != outcome.applied_tier {
-                seat.resolved_tier = outcome.applied_tier;
-                tier_event = Some(DeliveryTierChanged {
-                    seat_id,
-                    window_id: bound_target.window_id.unwrap_or(0),
-                    new_tier: outcome.applied_tier,
-                    reason: tier_change_reason(outcome.applied_tier),
-                });
-            }
-        }
-        let buttons = self
-            .seats
-            .get(&seat_id)
-            .map_or(0, |seat| seat.dead_man.active_buttons());
-        self.overlay.update_cursor(
-            seat_id,
-            outcome.new_cursor_region_id,
-            outcome.new_cursor_x,
-            outcome.new_cursor_y,
-            buttons,
-        );
-        for op in &frame.ops {
-            if let InputOp::OverlayAnnotate {
-                kind,
-                x,
-                y,
-                w,
-                h,
-                ttl_ms,
-                text,
-            } = op
-            {
-                self.overlay.annotate(
-                    seat_id,
-                    outcome.new_cursor_region_id,
-                    *kind,
-                    *x,
-                    *y,
-                    *w,
-                    *h,
-                    *ttl_ms,
-                    text,
-                );
-            }
-        }
-
-        self.record_audit(
-            now_ns,
-            session_id,
-            seat_id,
-            &bound_target,
-            outcome.applied_tier,
-            &frame.ops,
-        );
-        let ack = mio_proto::FrameAck {
-            seat_id,
-            frame_seq: frame.frame_seq,
-            applied_tier: outcome.applied_tier,
-            latency_us: outcome.dispatch_latency_us,
-            status: 0,
-        };
-        let mut out = Vec::with_capacity(2);
-        if let Some(event) = tier_event {
-            out.push(OutgoingMessage::event(
-                session_id,
-                Message::DeliveryTierChanged(event),
-            ));
-        }
-        out.push(OutgoingMessage::response(
+        complete_dispatch(
+            self,
             session_id,
             req_seq,
-            Message::FrameAck(ack),
-        ));
-        out
-    }
-}
-
-fn tier_change_reason(tier: DeliveryTier) -> TierChangeReason {
-    if tier == DeliveryTier::BlockedByPolicy {
-        TierChangeReason::PolicyEnforced
-    } else {
-        TierChangeReason::FallbackActivated
+            now_ns,
+            &frame,
+            &bound_target,
+            outcome,
+        )
     }
 }

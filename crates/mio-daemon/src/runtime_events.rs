@@ -61,17 +61,15 @@ impl BrokerEventLoop {
             }
             TrayCommand::ResumeSeats => {
                 self.overlay_hidden = false;
+                self.overlay_store.set_global_visible(true);
+                self.overlay_renderer.request_redraw();
                 let outgoing = self.broker.reset_emergency_stop();
                 self.route(outgoing);
             }
             TrayCommand::ToggleOverlay => {
                 self.overlay_hidden = !self.overlay_hidden;
-                let outgoing = if self.overlay_hidden {
-                    self.broker.trigger_emergency_stop(now_ns())
-                } else {
-                    self.broker.reset_emergency_stop()
-                };
-                self.route(outgoing);
+                self.overlay_store.set_global_visible(!self.overlay_hidden);
+                self.overlay_renderer.request_redraw();
             }
             TrayCommand::Quit => return true,
         }

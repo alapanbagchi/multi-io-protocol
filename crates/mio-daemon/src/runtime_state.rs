@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use mio_core::{Broker, OutgoingMessage};
+use mio_overlay::{OverlayRenderer, OverlayStateStore};
 use mio_proto::{
     Error as ProtoErrorMsg, ErrorCode, Hello, Message, Region, ShmInputRecord,
     DEFAULT_HEARTBEAT_MS, INVALID_ID,
@@ -39,6 +40,8 @@ pub(crate) struct BrokerEventLoop {
     pub(crate) sessions: HashMap<u32, SessionEntry>,
     pub(crate) seat_owners: HashMap<u32, u32>,
     pub(crate) regions: Arc<RwLock<Vec<Region>>>,
+    pub(crate) overlay_store: Arc<OverlayStateStore>,
+    pub(crate) overlay_renderer: Arc<dyn OverlayRenderer>,
     pub(crate) drain_shm: Arc<dyn Fn() -> Vec<(u32, ShmInputRecord)> + Send + Sync>,
     pub(crate) shm_active: bool,
     pub(crate) audit_sink: Option<AuditFileSink>,
@@ -61,6 +64,8 @@ impl BrokerEventLoop {
     pub(crate) fn new(
         broker: Broker,
         regions: Arc<RwLock<Vec<Region>>>,
+        overlay_store: Arc<OverlayStateStore>,
+        overlay_renderer: Arc<dyn OverlayRenderer>,
         drain_shm: Arc<dyn Fn() -> Vec<(u32, ShmInputRecord)> + Send + Sync>,
         audit_sink: Option<AuditFileSink>,
         tray: Option<SystemTray>,
@@ -70,6 +75,8 @@ impl BrokerEventLoop {
             sessions: HashMap::new(),
             seat_owners: HashMap::new(),
             regions,
+            overlay_store,
+            overlay_renderer,
             drain_shm,
             shm_active: false,
             audit_sink,

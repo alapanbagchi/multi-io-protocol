@@ -1,3 +1,5 @@
+//! Tests for overlay bridge theme parsing, seat visuals, and cursor transforms.
+
 use mio_overlay::{NullOverlayRenderer, OverlayRenderer};
 use mio_proto::{OverlayConfig, Region};
 use parking_lot::RwLock;

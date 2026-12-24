@@ -8,7 +8,7 @@ use mio_proto::{
 use crate::error::BackendError;
 
 mod overlay;
-pub use overlay::{NoopOverlaySink, OverlaySink};
+pub use overlay::{NoopOverlaySink, OverlayAnnotation, OverlaySink};
 
 /// A target resolved by a platform backend.
 #[derive(Debug, Clone, PartialEq, Eq)]

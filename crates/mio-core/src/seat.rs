@@ -20,6 +20,29 @@ pub enum SeatLifecycle {
     PolicyBlocked = 3,
 }
 
+/// Initialization parameters for constructing a [`SeatState`].
+#[derive(Debug)]
+pub struct SeatInit {
+    /// Seat handle.
+    pub seat_id: u32,
+    /// Owning session handle.
+    pub session_id: u32,
+    /// Workspace hosting the seat.
+    pub workspace_id: u32,
+    /// Human-readable label.
+    pub label: String,
+    /// Capability bitmask granted at seat creation.
+    pub granted_caps: u64,
+    /// Seat creation flags (`SEAT_FLAG_*`).
+    pub flags: u32,
+    /// Overlay configuration.
+    pub overlay: OverlayConfig,
+    /// Default delivery tier for the seat's workspace.
+    pub default_tier: DeliveryTier,
+    /// Per-seat rate limiter.
+    pub rate_limiter: SeatRateLimiter,
+}
+
 /// Complete runtime state for one virtual input seat.
 #[derive(Debug)]
 pub struct SeatState {
@@ -31,7 +54,9 @@ pub struct SeatState {
     pub workspace_id: u32,
     /// Human-readable label.
     pub label: String,
-    /// Capability bitmask granted to the seat.
+    /// Capability bitmask granted at seat creation (preserved across rebinds).
+    pub base_caps: u64,
+    /// Effective capability bitmask granted for the current binding.
     pub granted_caps: u64,
     /// Seat creation flags (`SEAT_FLAG_*`).
     pub flags: u32,
@@ -59,36 +84,26 @@ pub struct SeatState {
 
 impl SeatState {
     /// Creates a new seat in the `Created` lifecycle state.
-    #[allow(clippy::too_many_arguments)]
     #[must_use]
-    pub fn new(
-        seat_id: u32,
-        session_id: u32,
-        workspace_id: u32,
-        label: String,
-        granted_caps: u64,
-        flags: u32,
-        overlay: OverlayConfig,
-        default_tier: DeliveryTier,
-        rate_limiter: SeatRateLimiter,
-    ) -> Self {
+    pub fn new(init: SeatInit) -> Self {
         Self {
-            seat_id,
-            session_id,
-            workspace_id,
-            label,
-            granted_caps,
-            flags,
-            overlay,
+            seat_id: init.seat_id,
+            session_id: init.session_id,
+            workspace_id: init.workspace_id,
+            label: init.label,
+            base_caps: init.granted_caps,
+            granted_caps: init.granted_caps,
+            flags: init.flags,
+            overlay: init.overlay,
             lifecycle: SeatLifecycle::Created,
             bound_target: None,
-            resolved_tier: default_tier,
+            resolved_tier: init.default_tier,
             lease_id: 0,
             cursor_region_id: 0,
             cursor_x: 0.0,
             cursor_y: 0.0,
             dead_man: DeadManTracker::new(),
-            rate_limiter,
+            rate_limiter: init.rate_limiter,
         }
     }
 }

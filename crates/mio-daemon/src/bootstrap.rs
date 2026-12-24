@@ -137,6 +137,8 @@ pub async fn run_daemon(args: DaemonArgs) -> Result<DaemonHandle> {
     let loop_args = BrokerLoopArgs {
         broker,
         regions,
+        overlay_store: Arc::clone(&store),
+        overlay_renderer: Arc::clone(&renderer),
         drain_shm,
         shm_wake_rx,
         commands: command_rx,

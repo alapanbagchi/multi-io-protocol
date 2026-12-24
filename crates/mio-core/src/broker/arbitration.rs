@@ -1,3 +1,5 @@
+//! Broker handlers for human activity, arbitration ticks, emergency stop, and preemption.
+
 use std::sync::Arc;
 
 use mio_proto::{
@@ -165,25 +167,24 @@ impl Broker {
         result: &LeaseAcquireResult,
         out: &mut Vec<OutgoingMessage>,
     ) {
-        let Some(victim_seat) = result.evicted_seat_id else {
-            return;
-        };
-        let victim_session = self.seats.get(&victim_seat).map(|seat| seat.session_id);
-        self.execute_dead_man_release(victim_seat);
-        if let Some(seat) = self.seats.get_mut(&victim_seat) {
-            seat.lifecycle = SeatLifecycle::Yielded;
-            seat.lease_id = INVALID_ID;
-        }
-        self.overlay.update_status(victim_seat, true, false);
-        if let Some(victim_session) = victim_session {
-            out.push(OutgoingMessage::event(
-                victim_session,
-                Message::SeatYield(SeatYield {
-                    seat_id: victim_seat,
-                    reason: YieldReason::LeaseRevoked,
-                    resume_after_ms: 0,
-                }),
-            ));
+        for &victim_seat in &result.evicted_seat_ids {
+            let victim_session = self.seats.get(&victim_seat).map(|seat| seat.session_id);
+            self.execute_dead_man_release(victim_seat);
+            if let Some(seat) = self.seats.get_mut(&victim_seat) {
+                seat.lifecycle = SeatLifecycle::Yielded;
+                seat.lease_id = INVALID_ID;
+            }
+            self.overlay.update_status(victim_seat, true, false);
+            if let Some(victim_session) = victim_session {
+                out.push(OutgoingMessage::event(
+                    victim_session,
+                    Message::SeatYield(SeatYield {
+                        seat_id: victim_seat,
+                        reason: YieldReason::LeaseRevoked,
+                        resume_after_ms: 0,
+                    }),
+                ));
+            }
         }
     }
 

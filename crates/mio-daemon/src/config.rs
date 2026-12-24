@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::DaemonArgs;
 
-const DEFAULT_THEME: &str = "figma-dart";
+const DEFAULT_THEME: &str = "dart";
 const DEFAULT_IDLE_MS: u64 = 1500;
 const DEFAULT_UIA_MS: u32 = 500;
 

@@ -126,6 +126,11 @@ impl RegionLockManager {
         });
     }
 
+    /// Releases any region lock held by `seat_id` on `window_id`.
+    pub fn release_seat_window(&mut self, seat_id: u32, window_id: u64) {
+        self.remove_seat_from_window(seat_id, window_id);
+    }
+
     fn remove_seat_from_window(&mut self, seat_id: u32, window_id: u64) {
         let is_empty = match self.windows.get_mut(&window_id) {
             Some(entries) => {

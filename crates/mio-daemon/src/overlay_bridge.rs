@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mio_core::OverlaySink;
+use mio_core::{OverlayAnnotation, OverlaySink};
 use mio_overlay::{
     Annotation, AnnotationKind as OverlayAnnotationKind, CursorStyle, CursorTheme, OverlayRenderer,
     OverlayStateStore, RgbaColor, SeatCursorState, SeatVisualConfig,
@@ -109,22 +109,10 @@ impl OverlaySink for OverlayStoreSink {
         self.request_redraw();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn annotate(
-        &self,
-        seat_id: u32,
-        region_id: u32,
-        kind: WireAnnotationKind,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        ttl_ms: u32,
-        text: &str,
-    ) {
-        let overlay_kind = match kind {
+    fn annotate(&self, annotation: OverlayAnnotation<'_>) {
+        let overlay_kind = match annotation.kind {
             WireAnnotationKind::Clear => {
-                self.state.clear_seat_annotations(seat_id);
+                self.state.clear_seat_annotations(annotation.seat_id);
                 self.request_redraw();
                 return;
             }
@@ -132,22 +120,28 @@ impl OverlaySink for OverlayStoreSink {
             WireAnnotationKind::PulseClick => OverlayAnnotationKind::PulseClick,
             WireAnnotationKind::Label => OverlayAnnotationKind::Label,
         };
-        let (px, py, pw, ph) = self.physical(region_id, x, y, w, h);
+        let (px, py, pw, ph) = self.physical(
+            annotation.region_id,
+            annotation.x,
+            annotation.y,
+            annotation.w,
+            annotation.h,
+        );
         let color = self
-            .cursor_for(seat_id)
+            .cursor_for(annotation.seat_id)
             .map_or_else(|| SeatVisualConfig::default().color, |c| c.config.color);
-        let annotation = Annotation {
-            seat_id,
+        let entry = Annotation {
+            seat_id: annotation.seat_id,
             kind: overlay_kind,
             x: px,
             y: py,
             w: pw,
             h: ph,
             color,
-            text: text.to_owned(),
-            expires_at: Instant::now() + Duration::from_millis(u64::from(ttl_ms)),
+            text: annotation.text.to_owned(),
+            expires_at: Instant::now() + Duration::from_millis(u64::from(annotation.ttl_ms)),
         };
-        self.state.add_annotation(annotation);
+        self.state.add_annotation(entry);
         self.request_redraw();
     }
 

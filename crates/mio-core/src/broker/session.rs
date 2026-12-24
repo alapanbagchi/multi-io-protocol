@@ -1,3 +1,5 @@
+//! Broker handlers for session handshake, reaping, and disconnection.
+
 use mio_proto::{Hello, HelloAck, Message, DEFAULT_HEARTBEAT_MS, INVALID_ID};
 
 use super::helpers::next_id;

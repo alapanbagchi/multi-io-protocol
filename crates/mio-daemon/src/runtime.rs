@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mio_backend_win::HumanWatcherEvent;
 use mio_core::Broker;
+use mio_overlay::{OverlayRenderer, OverlayStateStore};
 use mio_proto::{Region, ShmInputRecord};
 use parking_lot::RwLock;
 use tokio::sync::{mpsc, watch};
@@ -20,6 +21,8 @@ use crate::tray::{SystemTray, TrayCommand};
 pub(crate) struct BrokerLoopArgs {
     pub(crate) broker: Broker,
     pub(crate) regions: Arc<RwLock<Vec<Region>>>,
+    pub(crate) overlay_store: Arc<OverlayStateStore>,
+    pub(crate) overlay_renderer: Arc<dyn OverlayRenderer>,
     pub(crate) drain_shm: Arc<dyn Fn() -> Vec<(u32, ShmInputRecord)> + Send + Sync>,
     pub(crate) shm_wake_rx: mpsc::UnboundedReceiver<()>,
     pub(crate) commands: mpsc::UnboundedReceiver<BrokerCommand>,
@@ -55,6 +58,8 @@ pub(crate) async fn run_broker_loop(args: BrokerLoopArgs) -> anyhow::Result<()> 
     let BrokerLoopArgs {
         broker,
         regions,
+        overlay_store,
+        overlay_renderer,
         drain_shm,
         mut shm_wake_rx,
         mut commands,
@@ -66,7 +71,15 @@ pub(crate) async fn run_broker_loop(args: BrokerLoopArgs) -> anyhow::Result<()> 
         mut shutdown,
         shutdown_tx,
     } = args;
-    let mut event_loop = BrokerEventLoop::new(broker, regions, drain_shm, audit_sink, tray);
+    let mut event_loop = BrokerEventLoop::new(
+        broker,
+        regions,
+        overlay_store,
+        overlay_renderer,
+        drain_shm,
+        audit_sink,
+        tray,
+    );
     let mut ticker = interval(Duration::from_millis(250));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     ticker.tick().await;

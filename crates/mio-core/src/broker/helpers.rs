@@ -1,3 +1,5 @@
+//! Shared broker helpers for audit recording, policy probes, rate units, and dead-man flushes.
+
 use mio_proto::{DeliveryTier, InputOp, Message, PolicyReason, INVALID_ID};
 
 use super::{error_message, Broker, OutgoingMessage};

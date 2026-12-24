@@ -1,13 +1,17 @@
+//! Broker handlers for seat creation, teardown, and overlay configuration.
+
 use mio_proto::{
-    CreateSeat, DeliveryTier, KeymapFormat, LeaseMode, Message, PolicyBlocked, SeatCreated,
-    TargetBound, WorkspaceKind, INVALID_ID,
+    CreateSeat, DeliveryTier, KeymapFormat, Message, SeatCreated, WorkspaceKind, INVALID_ID,
+    SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK, SEAT_FLAG_REQUIRE_CONCURRENT_FOCUS,
 };
 
 use super::helpers::next_id;
 use super::{error_message, Broker, OutgoingMessage};
 use crate::error::CoreError;
 use crate::rate_limit::SeatRateLimiter;
-use crate::seat::{SeatLifecycle, SeatState};
+use crate::seat::{SeatInit, SeatLifecycle, SeatState};
+
+mod bind;
 
 impl Broker {
     pub(super) fn handle_create_seat(
@@ -17,6 +21,14 @@ impl Broker {
         req: CreateSeat,
         now_ns: u64,
     ) -> Vec<OutgoingMessage> {
+        if req.flags & SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK != 0
+            && req.flags & SEAT_FLAG_REQUIRE_CONCURRENT_FOCUS != 0
+        {
+            let err = CoreError::InvalidPayload(
+                "conflicting serialized-fallback and concurrent-focus seat flags".to_owned(),
+            );
+            return vec![error_message(session_id, req_seq, INVALID_ID, &err)];
+        }
         let workspaces = match self.backend.list_workspaces() {
             Ok(workspaces) => workspaces,
             Err(err) => {
@@ -48,19 +60,26 @@ impl Broker {
         };
         let seat_id = next_id(&mut self.next_seat_id);
         let rate_limiter = SeatRateLimiter::new(self.config.rate_limit, now_ns);
-        let seat = SeatState::new(
+        let mut seat = SeatState::new(SeatInit {
             seat_id,
             session_id,
-            req.workspace_id,
-            req.label,
+            workspace_id: req.workspace_id,
+            label: req.label,
             granted_caps,
-            req.flags,
-            req.overlay.clone(),
+            flags: req.flags,
+            overlay: req.overlay.clone(),
             default_tier,
             rate_limiter,
-        );
+        });
+        let initially_yielded = self.arbitrator.is_emergency_stopped()
+            || (req.workspace_id == self.arbitrator.config().shared_desktop_workspace_id
+                && self.arbitrator.should_shared_desktop_yield(now_ns));
+        if initially_yielded {
+            seat.lifecycle = SeatLifecycle::Yielded;
+        }
         self.overlay.upsert_seat(seat_id, &req.overlay);
-        self.overlay.update_status(seat_id, false, false);
+        self.overlay
+            .update_status(seat_id, initially_yielded, false);
         self.seats.insert(seat_id, seat);
         if let Some(session) = self.sessions.get_mut(&session_id) {
             session.seat_ids.push(seat_id);
@@ -96,95 +115,6 @@ impl Broker {
         }
         self.teardown_seat(req.seat_id);
         Vec::new()
-    }
-
-    pub(super) fn handle_bind_target(
-        &mut self,
-        session_id: u32,
-        req_seq: u32,
-        req: mio_proto::BindTarget,
-    ) -> Vec<OutgoingMessage> {
-        let Some(workspace_id) = self
-            .seats
-            .get(&req.seat_id)
-            .filter(|seat| seat.session_id == session_id)
-            .map(|seat| seat.workspace_id)
-        else {
-            let err = CoreError::UnknownHandle(format!("seat {}", req.seat_id));
-            return vec![error_message(session_id, req_seq, req.seat_id, &err)];
-        };
-        let probe =
-            match self
-                .backend
-                .resolve_target(workspace_id, req.target_kind, &req.target_ref)
-            {
-                Ok(probe) => probe,
-                Err(err) => {
-                    return vec![error_message(
-                        session_id,
-                        req_seq,
-                        req.seat_id,
-                        &CoreError::from(err),
-                    )]
-                }
-            };
-
-        if let Err(reason) = self.policy.evaluate(&probe.security) {
-            let window_id = probe.target.window_id.unwrap_or(0);
-            self.mark_policy_blocked(req.seat_id, reason, Some(probe.target), window_id);
-            let err = CoreError::PolicyBlocked(reason);
-            return vec![
-                OutgoingMessage::event(
-                    session_id,
-                    Message::PolicyBlocked(PolicyBlocked {
-                        seat_id: req.seat_id,
-                        window_id,
-                        policy_reason: reason,
-                    }),
-                ),
-                error_message(session_id, req_seq, req.seat_id, &err),
-            ];
-        }
-
-        let mut out = Vec::new();
-        let mut lease_id = INVALID_ID;
-        if req.lease_mode != LeaseMode::None {
-            if let Some(window_id) = probe.target.window_id {
-                let result = match self.leases.acquire(req.seat_id, window_id, req.lease_mode) {
-                    Ok(result) => result,
-                    Err(conflict) => {
-                        let err = CoreError::LeaseContested(conflict.holder());
-                        return vec![error_message(session_id, req_seq, req.seat_id, &err)];
-                    }
-                };
-                lease_id = result.lease_id;
-                self.handle_preemption(&result, &mut out);
-            }
-        }
-
-        let Some(seat) = self.seats.get_mut(&req.seat_id) else {
-            return out;
-        };
-        let granted_caps = seat.granted_caps & probe.capabilities;
-        seat.bound_target = Some(probe.target);
-        seat.resolved_tier = probe.suggested_tier;
-        seat.lease_id = lease_id;
-        seat.lifecycle = SeatLifecycle::Active;
-        seat.granted_caps = granted_caps;
-        self.blocked_reasons.remove(&req.seat_id);
-        self.overlay.update_status(req.seat_id, false, false);
-
-        out.push(OutgoingMessage::response(
-            session_id,
-            req_seq,
-            Message::TargetBound(TargetBound {
-                seat_id: req.seat_id,
-                resolved_tier: probe.suggested_tier,
-                granted_caps,
-                lease_id,
-            }),
-        ));
-        out
     }
 
     pub(super) fn handle_configure_overlay(

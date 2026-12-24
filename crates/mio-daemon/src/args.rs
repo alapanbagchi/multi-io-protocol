@@ -56,7 +56,7 @@ pub struct DaemonArgs {
     pub log_level: String,
 
     /// Default cursor theme preset name or inline JSON specification.
-    #[arg(long, default_value = "figma-dart")]
+    #[arg(long, default_value = "dart")]
     pub cursor_theme: String,
 
     /// Path to a JSON cursor theme file; overrides `--cursor-theme` when set.
@@ -74,27 +74,4 @@ pub struct DaemonArgs {
     /// Path to a rotated JSON Lines audit log sink.
     #[arg(long)]
     pub audit_log: Option<PathBuf>,
-}
-
-impl DaemonArgs {
-    /// Builds minimal headless daemon arguments for integration tests.
-    #[must_use]
-    pub fn for_test(pipe: impl Into<String>) -> Self {
-        Self {
-            pipe: pipe.into(),
-            config: None,
-            no_overlay: true,
-            no_human_watcher: true,
-            no_tray: true,
-            idle_threshold_ms: 1500,
-            uia_timeout_ms: 500,
-            privacy_redact: true,
-            log_level: "warn".to_owned(),
-            cursor_theme: "figma-dart".to_owned(),
-            cursor_theme_file: None,
-            auth_token: None,
-            auth_token_file: None,
-            audit_log: None,
-        }
-    }
 }

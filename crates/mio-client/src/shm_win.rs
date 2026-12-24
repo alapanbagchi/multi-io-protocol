@@ -107,16 +107,16 @@ impl ShmRingWriter {
         if self.capacity == 0 || self.records.is_null() {
             return false;
         }
-        // SAFETY: `header` points to the mapped, 64-byte-aligned header.
-        let (read_ptr, write_ptr) = unsafe {
+        // SAFETY: `header` points to the mapped, 64-byte-aligned header;
+        // producer owns `write_idx` and consumer publishes `read_idx`.
+        let (read_atomic, write_atomic) = unsafe {
             (
-                std::ptr::addr_of!((*self.header).read_idx).cast::<AtomicU32>(),
-                std::ptr::addr_of!((*self.header).write_idx).cast::<AtomicU32>(),
+                AtomicU32::from_ptr(std::ptr::addr_of_mut!((*self.header).read_idx)),
+                AtomicU32::from_ptr(std::ptr::addr_of_mut!((*self.header).write_idx)),
             )
         };
-        // SAFETY: producer owns `write_idx`; consumer publishes `read_idx`.
-        let write_idx = unsafe { (&*write_ptr).load(Ordering::Relaxed) };
-        let read_idx = unsafe { (&*read_ptr).load(Ordering::Acquire) };
+        let write_idx = write_atomic.load(Ordering::Relaxed);
+        let read_idx = read_atomic.load(Ordering::Acquire);
         if write_idx.wrapping_sub(read_idx) >= self.capacity {
             return false;
         }
@@ -126,8 +126,8 @@ impl ShmRingWriter {
         // is written before the Release store publishes the new write index.
         unsafe {
             std::ptr::write(self.records.add(slot), *record);
-            (&*write_ptr).store(write_idx.wrapping_add(1), Ordering::Release);
         }
+        write_atomic.store(write_idx.wrapping_add(1), Ordering::Release);
 
         if let Some(event) = self.event {
             // SAFETY: event handle was opened successfully and is owned here.
@@ -144,11 +144,21 @@ impl ShmRingWriter {
             return Err(invalid_ring("ring_bytes smaller than header"));
         }
         // SAFETY: `ring_bytes` covers the mapped header at `self.header`.
-        let header = unsafe { &*self.header };
-        if header.magic != SHM_MAGIC {
+        // Use volatile field reads rather than creating a shared reference over
+        // concurrently mutated shared memory.
+        let (magic, version, capacity) = unsafe {
+            (
+                std::ptr::addr_of!((*self.header).magic).read_volatile(),
+                std::ptr::addr_of!((*self.header).version).read_volatile(),
+                std::ptr::addr_of!((*self.header).capacity).read_volatile(),
+            )
+        };
+        if magic != SHM_MAGIC {
             return Err(invalid_ring("shared-memory ring magic mismatch"));
         }
-        let capacity = header.capacity;
+        if version != 1 {
+            return Err(invalid_ring("shared-memory ring version mismatch"));
+        }
         if capacity == 0 || !capacity.is_power_of_two() {
             return Err(invalid_ring("ring capacity is not a power of two"));
         }

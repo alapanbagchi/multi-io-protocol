@@ -1,26 +1,34 @@
 //! Safe envelope frame reading and writing over any byte stream.
 
-use std::io::{Read, Write};
+use std::io::{Cursor, Empty, Read, Write};
+use std::net::TcpStream;
 
 use mio_proto::{
-    decode_message, encode_message, Envelope, Message, MessageHeader, ProtoError, HEADER_LEN,
+    decode_message, encode_envelope, Envelope, Message, MessageHeader, ProtoError, HEADER_LEN,
     MAX_PAYLOAD_LEN,
 };
 
 use crate::error::ClientError;
 
-/// Marker trait for bidirectional byte streams carrying MIO envelopes.
-///
-/// A blanket implementation covers every type implementing [`Read`] and [`Write`],
-/// including [`std::net::TcpStream`], in-memory mocks, and the Windows
-/// `NamedPipeStream`.
-pub trait FrameStream: Read + Write {}
-impl<T: Read + Write + ?Sized> FrameStream for T {}
+/// Bidirectional byte stream carrying MIO envelopes with optional readiness polling.
+pub trait FrameStream: Read + Write {
+    /// Non-blocking check for immediately readable bytes.
+    ///
+    /// Returns `Ok(Some(true))` when bytes are ready, `Ok(Some(false))` when
+    /// idle, or `Ok(None)` when the transport does not support polling.
+    fn try_poll_available(&self) -> Result<Option<bool>, ClientError> {
+        Ok(None)
+    }
+}
+
+impl FrameStream for Empty {}
+impl FrameStream for TcpStream {}
+impl FrameStream for Cursor<Vec<u8>> {}
 
 /// Writes one MIO envelope (fixed 24-byte header plus payload) to `writer`.
 ///
-/// The payload is encoded with [`mio_proto::encode_message`] and the header
-/// carries `seq_id`, `flags`, `timestamp_ns`, and the message opcode.
+/// The envelope is encoded with [`mio_proto::encode_envelope`] and carries
+/// `seq_id`, `flags`, `timestamp_ns`, and the message opcode.
 pub fn write_envelope<W: Write>(
     writer: &mut W,
     seq_id: u32,
@@ -28,20 +36,13 @@ pub fn write_envelope<W: Write>(
     timestamp_ns: u64,
     msg: &Message,
 ) -> Result<(), ClientError> {
-    let payload = encode_message(msg)?;
-    let payload_len = u32::try_from(payload.len()).map_err(|_| ProtoError::PayloadTooLarge {
-        len: payload.len(),
-        max: MAX_PAYLOAD_LEN as usize,
-    })?;
-
     let mut header = MessageHeader::new(msg.opcode(), seq_id, timestamp_ns);
     header.flags = flags;
-    header.payload_len = payload_len;
-
-    let mut frame = Vec::with_capacity(HEADER_LEN + payload.len());
-    frame.extend_from_slice(&header.to_bytes());
-    frame.extend_from_slice(&payload);
-
+    let envelope = Envelope {
+        header,
+        message: msg.clone(),
+    };
+    let frame = encode_envelope(&envelope)?;
     writer.write_all(&frame)?;
     writer.flush()?;
     Ok(())

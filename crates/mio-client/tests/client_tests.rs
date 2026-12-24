@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
 use std::rc::Rc;
 
-use mio_client::{read_envelope, ClientConfig, ClientError, MioClient};
+use mio_client::{read_envelope, ClientConfig, ClientError, FrameStream, MioClient};
 use mio_proto::{
     encode_envelope, AcquireRegionLock, BindTarget, CaptureFrame, CaptureTarget, CreateSeat,
     CreateWorkspace, DeliveryTier, DestroyWorkspace, ElementTree, Envelope, Error as ProtoErrorMsg,
@@ -51,6 +51,8 @@ impl Write for MockStream {
         Ok(())
     }
 }
+
+impl FrameStream for MockStream {}
 
 fn server_frame(seq_id: u32, flags: u16, message: Message) -> Vec<u8> {
     let mut header = MessageHeader::new(message.opcode(), seq_id, 1);
@@ -231,7 +233,7 @@ fn handshake_and_request_response_lifecycle() {
             OverlayConfig {
                 visible: true,
                 badge_text: "A".to_owned(),
-                theme_json: "figma-dart".to_owned(),
+                theme_json: "dart".to_owned(),
                 ..OverlayConfig::default()
             },
         )
@@ -269,7 +271,7 @@ fn handshake_and_request_response_lifecycle() {
         Message::ConfigureOverlay(cfg)
             if cfg.seat_id == 5
                 && cfg.overlay.visible
-                && cfg.overlay.theme_json == "figma-dart"
+                && cfg.overlay.theme_json == "dart"
     ));
     assert_eq!(
         sent[8].message,
@@ -614,4 +616,48 @@ fn read_envelope_rejects_oversized_payload_length() {
         }
         other => panic!("expected PayloadTooLarge, got {other:?}"),
     }
+}
+
+#[test]
+fn unrelated_async_error_is_queued_without_desynchronizing_rpc() {
+    let unrelated = ProtoErrorMsg {
+        ref_seq_id: 99,
+        error_code: ErrorCode::UnknownHandle,
+        seat_id: 5,
+        message: "fire-and-forget error".to_owned(),
+    };
+    let mut inbound = Vec::new();
+    inbound.extend(server_frame(
+        1,
+        FLAG_IS_RESPONSE,
+        Message::HelloAck(hello_ack()),
+    ));
+    inbound.extend(server_frame(
+        99,
+        FLAG_IS_RESPONSE,
+        Message::Error(unrelated.clone()),
+    ));
+    inbound.extend(server_frame(
+        2,
+        FLAG_IS_RESPONSE,
+        Message::Pong(Pong {
+            nonce: 77,
+            daemon_time_ns: 456,
+        }),
+    ));
+
+    let (stream, _outbound) = MockStream::new(inbound);
+    let mut client = MioClient::connect_with_stream(stream, config()).expect("handshake");
+
+    assert_eq!(
+        client.ping(77).expect("ping succeeds past unrelated error"),
+        Pong {
+            nonce: 77,
+            daemon_time_ns: 456
+        }
+    );
+    assert_eq!(
+        client.poll_event(0).expect("poll queued error"),
+        Some(Message::Error(unrelated))
+    );
 }

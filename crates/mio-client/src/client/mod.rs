@@ -147,6 +147,10 @@ impl<S: FrameStream> MioClient<S> {
         loop {
             let env = read_envelope(&mut self.stream)?;
             if let Message::Error(err) = &env.message {
+                if err.ref_seq_id != 0 && err.ref_seq_id != seq_id {
+                    self.pending_events.push_back(env);
+                    continue;
+                }
                 return Err(ClientError::DaemonError(
                     err.error_code,
                     err.message.clone(),
@@ -176,42 +180,28 @@ impl<S: FrameStream> MioClient<S> {
     fn timestamp_ns(&self) -> u64 {
         u64::try_from(self.started_at.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
-}
 
-impl<S: FrameStream + 'static> MioClient<S> {
     /// Drains queued asynchronous events, then polls the transport up to `timeout_ms`.
     pub fn poll_event(&mut self, timeout_ms: u32) -> Result<Option<Message>, ClientError> {
         if let Some(env) = self.pending_events.pop_front() {
             return Ok(Some(env.message));
         }
 
-        #[cfg(windows)]
-        if (&self.stream as &dyn std::any::Any).is::<NamedPipeStream>() {
-            return self.poll_pipe(timeout_ms);
-        }
-
-        #[cfg(not(windows))]
-        let _ = timeout_ms;
-        Ok(None)
-    }
-
-    #[cfg(windows)]
-    fn poll_pipe(&mut self, timeout_ms: u32) -> Result<Option<Message>, ClientError> {
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
         loop {
-            let ready = match (&self.stream as &dyn std::any::Any).downcast_ref::<NamedPipeStream>()
-            {
-                Some(pipe) => pipe.try_poll_available()?,
+            match self.stream.try_poll_available()? {
+                Some(true) => {
+                    let env = read_envelope(&mut self.stream)?;
+                    return Ok(Some(env.message));
+                }
+                Some(false) => {
+                    if Instant::now() >= deadline {
+                        return Ok(None);
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
                 None => return Ok(None),
-            };
-            if ready {
-                let env = read_envelope(&mut self.stream)?;
-                return Ok(Some(env.message));
             }
-            if Instant::now() >= deadline {
-                return Ok(None);
-            }
-            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }

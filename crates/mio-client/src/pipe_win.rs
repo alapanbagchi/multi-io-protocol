@@ -14,6 +14,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Pipes::{PeekNamedPipe, WaitNamedPipeW};
 
 use crate::error::ClientError;
+use crate::framing::FrameStream;
 
 const CONNECT_ATTEMPTS: usize = 5;
 const PIPE_WAIT_TIMEOUT_MS: u32 = 200;
@@ -109,6 +110,12 @@ impl Write for NamedPipeStream {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+impl FrameStream for NamedPipeStream {
+    fn try_poll_available(&self) -> Result<Option<bool>, ClientError> {
+        NamedPipeStream::try_poll_available(self).map(Some)
     }
 }
 

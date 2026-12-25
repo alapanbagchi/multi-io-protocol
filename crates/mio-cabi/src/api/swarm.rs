@@ -14,7 +14,7 @@ use crate::types::MioClient;
 /// # Safety
 /// `client` must be a valid handle; output pointers must be null or writable.
 #[no_mangle]
-pub extern "C" fn mio_transfer_lease(
+pub unsafe extern "C" fn mio_transfer_lease(
     client: *mut MioClient,
     from_seat_id: u32,
     to_seat_id: u32,
@@ -56,7 +56,7 @@ pub extern "C" fn mio_transfer_lease(
 /// # Safety
 /// `client` must be a valid handle and `out_lock_id` must be null or writable.
 #[no_mangle]
-pub extern "C" fn mio_acquire_region_lock(
+pub unsafe extern "C" fn mio_acquire_region_lock(
     client: *mut MioClient,
     seat_id: u32,
     window_id: u64,

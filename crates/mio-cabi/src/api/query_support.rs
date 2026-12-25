@@ -11,7 +11,7 @@ use crate::convert::c_str_to_string;
 use crate::status::MioStatus;
 use crate::types::MioCaptureFrame;
 
-pub(super) fn target_ref_bytes(
+pub(super) unsafe fn target_ref_bytes(
     kind: TargetKind,
     target_ref: *const c_char,
 ) -> ClientResult<Vec<u8>> {
@@ -21,7 +21,8 @@ pub(super) fn target_ref_bytes(
     if target_ref.is_null() {
         return Err(MioStatus::NullPointer);
     }
-    let text = c_str_to_string(target_ref)?;
+    // SAFETY: Caller guarantees `target_ref` is a valid C string when non-null.
+    let text = unsafe { c_str_to_string(target_ref)? };
     match kind {
         TargetKind::None => Ok(Vec::new()),
         TargetKind::WindowId => {
@@ -47,7 +48,7 @@ fn json_to_c_string(value: &Value) -> ClientResult<*mut c_char> {
     Ok(encoded.into_raw())
 }
 
-pub(super) fn write_json<F>(out_json: *mut *mut c_char, build: F) -> MioStatus
+pub(super) unsafe fn write_json<F>(out_json: *mut *mut c_char, build: F) -> MioStatus
 where
     F: FnOnce() -> ClientResult<Value>,
 {

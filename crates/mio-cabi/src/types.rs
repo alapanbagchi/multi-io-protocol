@@ -131,8 +131,8 @@ impl MioInputOpKind {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct MioInputOp {
-    /// Operation kind selector.
-    pub kind: MioInputOpKind,
+    /// Operation kind selector (see [`MioInputOpKind`]).
+    pub kind: u8,
     /// Target region handle where applicable.
     pub region_id: u32,
     /// X coordinate, dx delta, or generic first float argument.
@@ -197,8 +197,8 @@ impl MioEventKind {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MioEvent {
-    /// Event discriminator.
-    pub kind: MioEventKind,
+    /// Event discriminator (see [`MioEventKind`]).
+    pub kind: u8,
     /// Seat associated with the event, when applicable.
     pub seat_id: u32,
     /// Workspace associated with the event, when applicable.

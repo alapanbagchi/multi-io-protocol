@@ -3,11 +3,6 @@
 //! This crate exposes a flat `extern "C"` surface over [`mio_client`] and
 //! re-exports the `#[repr(C)]` types and status codes used by `include/mio.h`.
 
-// FFI entry points validate every raw pointer argument for null before use and
-// catch panics at the boundary, so they remain safe `extern "C"` functions
-// while necessarily dereferencing caller-provided pointers internally.
-#![allow(clippy::not_unsafe_ptr_arg_deref)]
-
 pub mod api;
 mod capture;
 pub mod convert;

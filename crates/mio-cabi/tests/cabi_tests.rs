@@ -26,7 +26,7 @@ fn c_string(value: &str) -> CString {
 
 fn op(kind: MioInputOpKind) -> MioInputOp {
     MioInputOp {
-        kind,
+        kind: kind.as_u8(),
         region_id: 0,
         x: 0.0,
         y: 0.0,
@@ -81,234 +81,239 @@ fn null_pointer_safety_on_all_entrypoints() {
         data_len: 0,
     };
 
-    assert_eq!(
-        mio_connect(ptr::null(), &hello_cfg, &mut out_client),
-        MioStatus::NullPointer
-    );
-    assert!(out_client.is_null());
-    assert_eq!(
-        mio_connect(endpoint.as_ptr(), ptr::null(), &mut out_client),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_connect(endpoint.as_ptr(), &hello_cfg, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+    unsafe {
+        assert_eq!(
+            mio_connect(ptr::null(), &hello_cfg, &mut out_client),
+            MioStatus::NullPointer
+        );
+        assert!(out_client.is_null());
+        assert_eq!(
+            mio_connect(endpoint.as_ptr(), ptr::null(), &mut out_client),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_connect(endpoint.as_ptr(), &hello_cfg, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_ping(ptr::null_mut(), 1, &mut daemon_time),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_ping(ptr::null_mut(), 1, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_ping(ptr::null_mut(), 1, &mut daemon_time),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_ping(ptr::null_mut(), 1, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_create_seat(ptr::null_mut(), 1, &seat_cfg, &mut seat_id),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_create_seat(ptr::null_mut(), 1, ptr::null(), &mut seat_id),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_create_seat(ptr::null_mut(), 1, &seat_cfg, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_create_seat(ptr::null_mut(), 1, &seat_cfg, &mut seat_id),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_create_seat(ptr::null_mut(), 1, ptr::null(), &mut seat_id),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_create_seat(ptr::null_mut(), 1, &seat_cfg, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_submit_frame(ptr::null_mut(), 1, 1, &input_op, 1, &mut ack),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_submit_frame(ptr::null_mut(), 1, 1, ptr::null(), 1, &mut ack),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_submit_frame(ptr::null_mut(), 1, 1, &input_op, 1, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_submit_frame(ptr::null_mut(), 1, 1, &input_op, 1, &mut ack),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_submit_frame(ptr::null_mut(), 1, 1, ptr::null(), 1, &mut ack),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_submit_frame(ptr::null_mut(), 1, 1, ptr::null(), 0, &mut ack),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_submit_frame(ptr::null_mut(), 1, 1, &input_op, 1, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_poll_event(ptr::null_mut(), 0, &mut event),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_poll_event(ptr::null_mut(), 0, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_poll_event(ptr::null_mut(), 0, &mut event),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_poll_event(ptr::null_mut(), 0, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_configure_overlay(ptr::null_mut(), 1, &overlay_cfg),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_configure_overlay(ptr::null_mut(), 1, ptr::null()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_configure_overlay(ptr::null_mut(), 1, &overlay_cfg),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_configure_overlay(ptr::null_mut(), 1, ptr::null()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(mio_destroy_seat(ptr::null_mut(), 1), MioStatus::NullPointer);
+        assert_eq!(mio_destroy_seat(ptr::null_mut(), 1), MioStatus::NullPointer);
 
-    assert_eq!(
-        mio_bind_target(
-            ptr::null_mut(),
-            1,
-            0,
-            ptr::null(),
-            0,
-            &mut resolved_tier,
-            &mut lease_id
-        ),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_bind_target(
-            ptr::null_mut(),
-            1,
-            1,
-            ptr::null(),
-            2,
-            ptr::null_mut(),
-            &mut lease_id
-        ),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_bind_target(
-            ptr::null_mut(),
-            1,
-            1,
-            ptr::null(),
-            2,
-            &mut resolved_tier,
-            ptr::null_mut()
-        ),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_bind_target(
+                ptr::null_mut(),
+                1,
+                0,
+                ptr::null(),
+                0,
+                &mut resolved_tier,
+                &mut lease_id
+            ),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_bind_target(
+                ptr::null_mut(),
+                1,
+                1,
+                ptr::null(),
+                2,
+                ptr::null_mut(),
+                &mut lease_id
+            ),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_bind_target(
+                ptr::null_mut(),
+                1,
+                1,
+                ptr::null(),
+                2,
+                &mut resolved_tier,
+                ptr::null_mut()
+            ),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_list_workspaces_json(ptr::null_mut(), &mut json_ptr),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_list_workspaces_json(ptr::null_mut(), ptr::null_mut()),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_list_windows_json(ptr::null_mut(), 1, &mut json_ptr),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_list_windows_json(ptr::null_mut(), 1, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_inspect_window_json(ptr::null_mut(), 1, 0x10, 4, 64, &mut json_ptr),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_inspect_window_json(ptr::null_mut(), 1, 0x10, 4, 64, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_capture_target(ptr::null_mut(), 1, 0, 1, 1280, &mut frame),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_capture_target(ptr::null_mut(), 1, 0, 1, 1280, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_resume_emergency_stop(ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_list_workspaces_json(ptr::null_mut(), &mut json_ptr),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_list_workspaces_json(ptr::null_mut(), ptr::null_mut()),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_list_windows_json(ptr::null_mut(), 1, &mut json_ptr),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_list_windows_json(ptr::null_mut(), 1, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_inspect_window_json(ptr::null_mut(), 1, 0x10, 4, 64, &mut json_ptr),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_inspect_window_json(ptr::null_mut(), 1, 0x10, 4, 64, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_capture_target(ptr::null_mut(), 1, 0, 1, 1280, &mut frame),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_capture_target(ptr::null_mut(), 1, 0, 1, 1280, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_resume_emergency_stop(ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    assert_eq!(
-        mio_transfer_lease(
-            ptr::null_mut(),
-            5,
-            6,
-            0x1234,
-            &mut resolved_tier,
-            &mut lease_id
-        ),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_transfer_lease(
-            ptr::null_mut(),
-            5,
-            6,
-            0x1234,
-            ptr::null_mut(),
-            ptr::null_mut()
-        ),
-        MioStatus::NullPointer
-    );
-    let mut lock_id = 0u32;
-    assert_eq!(
-        mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 300, 200, &mut lock_id),
-        MioStatus::NullPointer
-    );
-    assert_eq!(
-        mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 0, 0, ptr::null_mut()),
-        MioStatus::NullPointer
-    );
+        assert_eq!(
+            mio_transfer_lease(
+                ptr::null_mut(),
+                5,
+                6,
+                0x1234,
+                &mut resolved_tier,
+                &mut lease_id
+            ),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_transfer_lease(
+                ptr::null_mut(),
+                5,
+                6,
+                0x1234,
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            MioStatus::NullPointer
+        );
+        let mut lock_id = 0u32;
+        assert_eq!(
+            mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 300, 200, &mut lock_id),
+            MioStatus::NullPointer
+        );
+        assert_eq!(
+            mio_acquire_region_lock(ptr::null_mut(), 6, 0x1234, 10, 20, 0, 0, ptr::null_mut()),
+            MioStatus::NullPointer
+        );
 
-    // Must safely no-op instead of panicking or dereferencing null.
-    mio_disconnect(ptr::null_mut());
-    mio_free_string(ptr::null_mut());
-    mio_free_bytes(ptr::null_mut(), 0);
-    mio_free_bytes(ptr::null_mut(), 16);
-    let mut zero = 0u8;
-    mio_free_bytes(&mut zero, 0);
+        // Must safely no-op instead of panicking or dereferencing null.
+        mio_disconnect(ptr::null_mut());
+        mio_free_string(ptr::null_mut());
+        mio_free_bytes(ptr::null_mut(), 0);
+        mio_free_bytes(ptr::null_mut(), 16);
+        let mut zero = 0u8;
+        mio_free_bytes(&mut zero, 0);
+    }
 }
 
 #[test]
 fn free_helpers_release_heap_allocations() {
     let text = c_string("heap-allocated").into_raw();
-    mio_free_string(text);
+    unsafe { mio_free_string(text) };
 
     let boxed: Box<[u8]> = vec![1u8, 2, 3, 4].into_boxed_slice();
     let len = boxed.len();
     let bytes_ptr = Box::into_raw(boxed).cast::<u8>();
-    mio_free_bytes(bytes_ptr, len);
+    unsafe { mio_free_bytes(bytes_ptr, len) };
 }
 
 #[test]
 fn string_conversion_rejects_null_and_invalid_utf8() {
-    assert_eq!(c_str_to_string(ptr::null()), Err(MioStatus::NullPointer));
+    unsafe {
+        assert_eq!(c_str_to_string(ptr::null()), Err(MioStatus::NullPointer));
 
-    let valid = c_string("hello MIO");
-    assert_eq!(c_str_to_string(valid.as_ptr()), Ok("hello MIO".to_owned()));
+        let valid = c_string("hello MIO");
+        assert_eq!(c_str_to_string(valid.as_ptr()), Ok("hello MIO".to_owned()));
 
-    let invalid = [0xFFu8, 0xFE, 0x00];
-    assert_eq!(
-        c_str_to_string(invalid.as_ptr().cast()),
-        Err(MioStatus::InvalidArg)
-    );
+        let invalid = [0xFFu8, 0xFE, 0x00];
+        assert_eq!(
+            c_str_to_string(invalid.as_ptr().cast()),
+            Err(MioStatus::InvalidArg)
+        );
 
-    assert_eq!(opt_c_str_to_string(ptr::null()), Ok(String::new()));
-    let preset = c_string("figma-dart");
-    assert_eq!(
-        opt_c_str_to_string(preset.as_ptr()),
-        Ok("figma-dart".to_owned())
-    );
-    assert_eq!(
-        opt_c_str_to_string(invalid.as_ptr().cast()),
-        Err(MioStatus::InvalidArg)
-    );
-    let oversized = c_string(&"x".repeat(MAX_THEME_JSON_BYTES + 1));
-    assert_eq!(
-        opt_c_str_to_string(oversized.as_ptr()),
-        Err(MioStatus::InvalidArg)
-    );
-    let boundary = c_string(&"x".repeat(MAX_THEME_JSON_BYTES));
-    assert_eq!(
-        opt_c_str_to_string(boundary.as_ptr()),
-        Ok("x".repeat(MAX_THEME_JSON_BYTES))
-    );
+        assert_eq!(opt_c_str_to_string(ptr::null()), Ok(String::new()));
+        let preset = c_string("dart");
+        assert_eq!(opt_c_str_to_string(preset.as_ptr()), Ok("dart".to_owned()));
+        assert_eq!(
+            opt_c_str_to_string(invalid.as_ptr().cast()),
+            Err(MioStatus::InvalidArg)
+        );
+        let oversized = c_string(&"x".repeat(MAX_THEME_JSON_BYTES + 1));
+        assert_eq!(
+            opt_c_str_to_string(oversized.as_ptr()),
+            Err(MioStatus::InvalidArg)
+        );
+        let boundary = c_string(&"x".repeat(MAX_THEME_JSON_BYTES));
+        assert_eq!(
+            opt_c_str_to_string(boundary.as_ptr()),
+            Ok("x".repeat(MAX_THEME_JSON_BYTES))
+        );
+    }
 }
 
 #[test]
@@ -318,7 +323,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     move_abs.x = 12.5;
     move_abs.y = -3.25;
     assert_eq!(
-        c_op_to_proto(&move_abs),
+        unsafe { c_op_to_proto(&move_abs) },
         Ok(InputOp::PointerMoveAbs {
             region_id: 7,
             x: 12.5,
@@ -330,7 +335,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     move_rel.x = 1.0;
     move_rel.y = -2.0;
     assert_eq!(
-        c_op_to_proto(&move_rel),
+        unsafe { c_op_to_proto(&move_rel) },
         Ok(InputOp::PointerMoveRel { dx: 1.0, dy: -2.0 })
     );
 
@@ -338,7 +343,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     button.code = MouseButton::Left.as_u16() as u32;
     button.state = KeyState::Down.as_u8();
     assert_eq!(
-        c_op_to_proto(&button),
+        unsafe { c_op_to_proto(&button) },
         Ok(InputOp::PointerButton {
             button: MouseButton::Left,
             state: KeyState::Down
@@ -350,7 +355,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     scroll.y = 120.0;
     scroll.state = ScrollUnit::Pixels.as_u8();
     assert_eq!(
-        c_op_to_proto(&scroll),
+        unsafe { c_op_to_proto(&scroll) },
         Ok(InputOp::PointerScroll {
             dx: 0.0,
             dy: 120.0,
@@ -366,7 +371,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     touch.y = 6.0;
     touch.modifiers = 512;
     assert_eq!(
-        c_op_to_proto(&touch),
+        unsafe { c_op_to_proto(&touch) },
         Ok(InputOp::TouchContact {
             contact_id: 42,
             phase: TouchPhase::Move,
@@ -382,7 +387,7 @@ fn input_op_conversion_covers_pointer_and_touch_ops() {
     key.state = KeyState::Down.as_u8();
     key.modifiers = 0x0002;
     assert_eq!(
-        c_op_to_proto(&key),
+        unsafe { c_op_to_proto(&key) },
         Ok(InputOp::KeyEvent {
             usage: 0x04,
             state: KeyState::Down,
@@ -398,7 +403,7 @@ fn input_op_conversion_handles_utf8_text_commit() {
     commit.text = text.as_ptr();
     commit.state = TextCommitMode::ReplaceValue.as_u8();
     assert_eq!(
-        c_op_to_proto(&commit),
+        unsafe { c_op_to_proto(&commit) },
         Ok(InputOp::TextCommit {
             text: "héllo 世界".to_owned(),
             mode: TextCommitMode::ReplaceValue
@@ -407,12 +412,18 @@ fn input_op_conversion_handles_utf8_text_commit() {
 
     let mut missing_text = op(MioInputOpKind::TextCommit);
     missing_text.text = ptr::null();
-    assert_eq!(c_op_to_proto(&missing_text), Err(MioStatus::NullPointer));
+    assert_eq!(
+        unsafe { c_op_to_proto(&missing_text) },
+        Err(MioStatus::NullPointer)
+    );
 
     let invalid = [0xFFu8, 0x00];
     let mut bad_utf8 = op(MioInputOpKind::TextCommit);
     bad_utf8.text = invalid.as_ptr().cast();
-    assert_eq!(c_op_to_proto(&bad_utf8), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_utf8) },
+        Err(MioStatus::InvalidArg)
+    );
 }
 
 #[test]
@@ -428,7 +439,7 @@ fn input_op_conversion_handles_semantic_action() {
     semantic.text = locator.as_ptr();
     semantic.state = SemanticActionKind::Invoke.as_u8();
     assert_eq!(
-        c_op_to_proto(&semantic),
+        unsafe { c_op_to_proto(&semantic) },
         Ok(InputOp::SemanticAction {
             action: SemanticActionKind::Invoke,
             element_locator: b"automation-id=submit".to_vec()
@@ -438,7 +449,7 @@ fn input_op_conversion_handles_semantic_action() {
     let mut null_locator = op(MioInputOpKind::SemanticAction);
     null_locator.state = SemanticActionKind::Select.as_u8();
     assert_eq!(
-        c_op_to_proto(&null_locator),
+        unsafe { c_op_to_proto(&null_locator) },
         Ok(InputOp::SemanticAction {
             action: SemanticActionKind::Select,
             element_locator: Vec::new()
@@ -449,13 +460,22 @@ fn input_op_conversion_handles_semantic_action() {
     let mut bad_utf8 = op(MioInputOpKind::SemanticAction);
     bad_utf8.text = invalid.as_ptr().cast();
     bad_utf8.state = SemanticActionKind::Invoke.as_u8();
-    assert_eq!(c_op_to_proto(&bad_utf8), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_utf8) },
+        Err(MioStatus::InvalidArg)
+    );
 
     let mut bad_state = op(MioInputOpKind::SemanticAction);
     bad_state.state = 0;
-    assert_eq!(c_op_to_proto(&bad_state), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_state) },
+        Err(MioStatus::InvalidArg)
+    );
     bad_state.state = 6;
-    assert_eq!(c_op_to_proto(&bad_state), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_state) },
+        Err(MioStatus::InvalidArg)
+    );
 }
 
 #[test]
@@ -468,25 +488,51 @@ fn input_op_conversion_rejects_nan_and_invalid_codes() {
     ] {
         let mut bad = op(kind);
         bad.x = f32::NAN;
-        assert_eq!(c_op_to_proto(&bad), Err(MioStatus::InvalidArg));
+        assert_eq!(unsafe { c_op_to_proto(&bad) }, Err(MioStatus::InvalidArg));
 
         let mut infinite = op(kind);
         infinite.y = f32::INFINITY;
-        assert_eq!(c_op_to_proto(&infinite), Err(MioStatus::InvalidArg));
+        assert_eq!(
+            unsafe { c_op_to_proto(&infinite) },
+            Err(MioStatus::InvalidArg)
+        );
+    }
+
+    for invalid_kind in [0u8, 255u8] {
+        let mut raw = op(MioInputOpKind::PointerMoveAbs);
+        raw.kind = invalid_kind;
+        assert_eq!(unsafe { c_op_to_proto(&raw) }, Err(MioStatus::InvalidArg));
     }
 
     let mut bad_button = op(MioInputOpKind::PointerButton);
     bad_button.code = 99;
     bad_button.state = KeyState::Down.as_u8();
-    assert_eq!(c_op_to_proto(&bad_button), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_button) },
+        Err(MioStatus::InvalidArg)
+    );
+
+    let mut repeat_button = op(MioInputOpKind::PointerButton);
+    repeat_button.code = MouseButton::Left.as_u16() as u32;
+    repeat_button.state = KeyState::Repeat.as_u8();
+    assert_eq!(
+        unsafe { c_op_to_proto(&repeat_button) },
+        Err(MioStatus::InvalidArg)
+    );
 
     let mut bad_state = op(MioInputOpKind::KeyEvent);
     bad_state.state = 9;
-    assert_eq!(c_op_to_proto(&bad_state), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_state) },
+        Err(MioStatus::InvalidArg)
+    );
 
     let mut bad_phase = op(MioInputOpKind::TouchContact);
     bad_phase.state = 9;
-    assert_eq!(c_op_to_proto(&bad_phase), Err(MioStatus::InvalidArg));
+    assert_eq!(
+        unsafe { c_op_to_proto(&bad_phase) },
+        Err(MioStatus::InvalidArg)
+    );
 }
 
 #[test]
@@ -499,7 +545,7 @@ fn event_conversion_covers_every_event_kind() {
         y: 20.5,
     });
     let event = proto_event_to_c(&human);
-    assert_eq!(event.kind, MioEventKind::HumanActivity);
+    assert_eq!(event.kind, MioEventKind::HumanActivity.as_u8());
     assert_eq!(event.workspace_id, 1);
     assert_eq!(event.code, u32::from(HumanActivityKind::Keyboard.as_u8()));
     assert_eq!(event.x, 10.5);
@@ -511,13 +557,13 @@ fn event_conversion_covers_every_event_kind() {
         resume_after_ms: 250,
     });
     let event = proto_event_to_c(&yield_event);
-    assert_eq!(event.kind, MioEventKind::SeatYield);
+    assert_eq!(event.kind, MioEventKind::SeatYield.as_u8());
     assert_eq!(event.seat_id, 5);
     assert_eq!(event.code, u32::from(YieldReason::UserHotkey.as_u8()));
 
     let resume = Message::SeatResume(SeatResume { seat_id: 6 });
     let event = proto_event_to_c(&resume);
-    assert_eq!(event.kind, MioEventKind::SeatResume);
+    assert_eq!(event.kind, MioEventKind::SeatResume.as_u8());
     assert_eq!(event.seat_id, 6);
 
     let tier_changed = Message::DeliveryTierChanged(mio_proto::DeliveryTierChanged {
@@ -527,7 +573,7 @@ fn event_conversion_covers_every_event_kind() {
         reason: TierChangeReason::FallbackActivated,
     });
     let event = proto_event_to_c(&tier_changed);
-    assert_eq!(event.kind, MioEventKind::DeliveryTierChanged);
+    assert_eq!(event.kind, MioEventKind::DeliveryTierChanged.as_u8());
     assert_eq!(event.seat_id, 7);
     assert_eq!(event.window_id, 0xABCD);
     assert_eq!(
@@ -541,7 +587,7 @@ fn event_conversion_covers_every_event_kind() {
         policy_reason: PolicyReason::ProtectedProcess,
     });
     let event = proto_event_to_c(&blocked);
-    assert_eq!(event.kind, MioEventKind::PolicyBlocked);
+    assert_eq!(event.kind, MioEventKind::PolicyBlocked.as_u8());
     assert_eq!(event.seat_id, 8);
     assert_eq!(event.window_id, 0x1234);
     assert_eq!(
@@ -550,10 +596,10 @@ fn event_conversion_covers_every_event_kind() {
     );
 
     let stop = proto_event_to_c(&Message::EmergencyStop);
-    assert_eq!(stop.kind, MioEventKind::EmergencyStop);
+    assert_eq!(stop.kind, MioEventKind::EmergencyStop.as_u8());
 
     let non_event = proto_event_to_c(&Message::ListWorkspaces);
-    assert_eq!(non_event.kind, MioEventKind::None);
+    assert_eq!(non_event.kind, MioEventKind::None.as_u8());
 }
 
 #[test]

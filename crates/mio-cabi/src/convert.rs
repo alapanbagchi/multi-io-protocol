@@ -14,7 +14,11 @@ use crate::types::{MioEvent, MioEventKind, MioInputOp, MioInputOpKind};
 ///
 /// Returns [`MioStatus::NullPointer`] for `NULL` and [`MioStatus::InvalidArg`]
 /// for invalid UTF-8.
-pub fn c_str_to_string(ptr: *const c_char) -> Result<String, MioStatus> {
+///
+/// # Safety
+/// If `ptr` is non-null, it must point to a valid, readable NUL-terminated C
+/// string for the duration of this call.
+pub unsafe fn c_str_to_string(ptr: *const c_char) -> Result<String, MioStatus> {
     if ptr.is_null() {
         return Err(MioStatus::NullPointer);
     }
@@ -29,11 +33,16 @@ pub fn c_str_to_string(ptr: *const c_char) -> Result<String, MioStatus> {
 ///
 /// Returns an empty string for `NULL`; rejects invalid UTF-8 or values longer
 /// than `MAX_THEME_JSON_BYTES` with [`MioStatus::InvalidArg`].
-pub fn opt_c_str_to_string(ptr: *const c_char) -> Result<String, MioStatus> {
+///
+/// # Safety
+/// If `ptr` is non-null, it must point to a valid, readable NUL-terminated C
+/// string for the duration of this call.
+pub unsafe fn opt_c_str_to_string(ptr: *const c_char) -> Result<String, MioStatus> {
     if ptr.is_null() {
         return Ok(String::new());
     }
-    let value = c_str_to_string(ptr)?;
+    // SAFETY: Upheld by caller contract.
+    let value = unsafe { c_str_to_string(ptr)? };
     if value.len() > MAX_THEME_JSON_BYTES {
         return Err(MioStatus::InvalidArg);
     }
@@ -54,10 +63,17 @@ fn to_u16(value: u32) -> Result<u16, MioStatus> {
 
 /// Converts one flat C [`MioInputOp`] into a validated `mio_proto::InputOp`.
 ///
-/// Rejects non-finite floats, out-of-range enum/state fields, invalid UTF-8
-/// text, and oversized text commits with [`MioStatus::InvalidArg`].
-pub fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
-    match op.kind {
+/// Rejects unknown `kind` tags, non-finite floats, out-of-range enum/state
+/// fields, invalid UTF-8 text, and oversized text commits with
+/// [`MioStatus::InvalidArg`].
+///
+/// # Safety
+/// If `op.text` is non-null and `op.kind` uses `text` (`TextCommit` or
+/// `SemanticAction`), `op.text` must point to a valid, readable NUL-terminated
+/// C string for the duration of this call.
+pub unsafe fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
+    let kind = MioInputOpKind::from_u8(op.kind).ok_or(MioStatus::InvalidArg)?;
+    match kind {
         MioInputOpKind::PointerMoveAbs => Ok(InputOp::PointerMoveAbs {
             region_id: op.region_id,
             x: finite(op.x)?,
@@ -70,6 +86,9 @@ pub fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
         MioInputOpKind::PointerButton => {
             let button = MouseButton::from_u16(to_u16(op.code)?).ok_or(MioStatus::InvalidArg)?;
             let state = KeyState::from_u8(op.state).ok_or(MioStatus::InvalidArg)?;
+            if matches!(state, KeyState::Repeat) {
+                return Err(MioStatus::InvalidArg);
+            }
             Ok(InputOp::PointerButton { button, state })
         }
         MioInputOpKind::PointerScroll => {
@@ -100,7 +119,8 @@ pub fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
             })
         }
         MioInputOpKind::TextCommit => {
-            let text = c_str_to_string(op.text)?;
+            // SAFETY: Upheld by caller contract for `op.text`.
+            let text = unsafe { c_str_to_string(op.text)? };
             if text.len() > MAX_TEXT_COMMIT_BYTES {
                 return Err(MioStatus::InvalidArg);
             }
@@ -112,7 +132,8 @@ pub fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
             let element_locator = if op.text.is_null() {
                 Vec::new()
             } else {
-                c_str_to_string(op.text)?.into_bytes()
+                // SAFETY: Upheld by caller contract for `op.text`.
+                unsafe { c_str_to_string(op.text)? }.into_bytes()
             };
             Ok(InputOp::SemanticAction {
                 action,
@@ -124,7 +145,7 @@ pub fn c_op_to_proto(op: &MioInputOp) -> Result<InputOp, MioStatus> {
 
 fn empty_event(kind: MioEventKind) -> MioEvent {
     MioEvent {
-        kind,
+        kind: kind.as_u8(),
         ..MioEvent::default()
     }
 }
@@ -137,7 +158,7 @@ fn empty_event(kind: MioEventKind) -> MioEvent {
 pub fn proto_event_to_c(message: &Message) -> MioEvent {
     match message {
         Message::HumanActivity(ev) => MioEvent {
-            kind: MioEventKind::HumanActivity,
+            kind: MioEventKind::HumanActivity.as_u8(),
             seat_id: 0,
             workspace_id: ev.workspace_id,
             window_id: 0,
@@ -146,7 +167,7 @@ pub fn proto_event_to_c(message: &Message) -> MioEvent {
             y: ev.y,
         },
         Message::SeatYield(ev) => MioEvent {
-            kind: MioEventKind::SeatYield,
+            kind: MioEventKind::SeatYield.as_u8(),
             seat_id: ev.seat_id,
             workspace_id: 0,
             window_id: 0,
@@ -155,7 +176,7 @@ pub fn proto_event_to_c(message: &Message) -> MioEvent {
             y: 0.0,
         },
         Message::SeatResume(ev) => MioEvent {
-            kind: MioEventKind::SeatResume,
+            kind: MioEventKind::SeatResume.as_u8(),
             seat_id: ev.seat_id,
             workspace_id: 0,
             window_id: 0,
@@ -164,7 +185,7 @@ pub fn proto_event_to_c(message: &Message) -> MioEvent {
             y: 0.0,
         },
         Message::DeliveryTierChanged(ev) => MioEvent {
-            kind: MioEventKind::DeliveryTierChanged,
+            kind: MioEventKind::DeliveryTierChanged.as_u8(),
             seat_id: ev.seat_id,
             workspace_id: 0,
             window_id: ev.window_id,
@@ -173,7 +194,7 @@ pub fn proto_event_to_c(message: &Message) -> MioEvent {
             y: 0.0,
         },
         Message::PolicyBlocked(ev) => MioEvent {
-            kind: MioEventKind::PolicyBlocked,
+            kind: MioEventKind::PolicyBlocked.as_u8(),
             seat_id: ev.seat_id,
             workspace_id: 0,
             window_id: ev.window_id,

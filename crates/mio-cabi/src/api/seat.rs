@@ -13,7 +13,7 @@ use crate::types::{MioClient, MioFrameAck, MioInputOp, MioSeatConfig};
 /// `client` must be a valid handle, `cfg` readable (including its string
 /// fields), and `out_seat_id` writable.
 #[no_mangle]
-pub extern "C" fn mio_create_seat(
+pub unsafe extern "C" fn mio_create_seat(
     client: *mut MioClient,
     workspace_id: u32,
     cfg: *const MioSeatConfig,
@@ -28,7 +28,8 @@ pub extern "C" fn mio_create_seat(
         let cfg = unsafe { &*cfg };
         let req = CreateSeat {
             workspace_id,
-            label: c_str_to_string(cfg.label)?,
+            // SAFETY: `cfg.label` is readable and NUL-terminated per caller contract.
+            label: unsafe { c_str_to_string(cfg.label)? },
             requested_caps: cfg.requested_caps,
             flags: cfg.flags,
             overlay: OverlayConfig {
@@ -36,8 +37,10 @@ pub extern "C" fn mio_create_seat(
                 exclude_from_capture: cfg.exclude_from_capture,
                 rgba_color: cfg.rgba_color,
                 cursor_style: cfg.cursor_style,
-                badge_text: c_str_to_string(cfg.badge_text)?,
-                theme_json: opt_c_str_to_string(cfg.theme_json)?,
+                // SAFETY: `cfg.badge_text` is readable and NUL-terminated per contract.
+                badge_text: unsafe { c_str_to_string(cfg.badge_text)? },
+                // SAFETY: `cfg.theme_json` is null or a valid NUL-terminated string per contract.
+                theme_json: unsafe { opt_c_str_to_string(cfg.theme_json)? },
             },
         };
         let created = client
@@ -54,12 +57,14 @@ pub extern "C" fn mio_create_seat(
 
 /// Submits one atomic input frame and writes its acknowledgement.
 ///
+/// An empty frame (`op_count == 0`) is permitted with `ops == NULL`.
+///
 /// # Safety
 /// `client` must be a valid handle, `ops` must point to `op_count` readable
-/// [`MioInputOp`] values (with valid string pointers for `TextCommit`), and
-/// `out_ack` must be writable.
+/// [`MioInputOp`] values when `op_count > 0` (with valid string pointers for
+/// `TextCommit` / `SemanticAction`), and `out_ack` must be writable.
 #[no_mangle]
-pub extern "C" fn mio_submit_frame(
+pub unsafe extern "C" fn mio_submit_frame(
     client: *mut MioClient,
     seat_id: u32,
     frame_seq: u32,
@@ -68,17 +73,22 @@ pub extern "C" fn mio_submit_frame(
     out_ack: *mut MioFrameAck,
 ) -> MioStatus {
     ffi_guard(|| {
-        if client.is_null() || ops.is_null() || out_ack.is_null() {
+        if client.is_null() || out_ack.is_null() || (op_count > 0 && ops.is_null()) {
             return Err(MioStatus::NullPointer);
         }
         if op_count > MAX_OPS_PER_FRAME {
             return Err(MioStatus::InvalidArg);
         }
-        // SAFETY: `ops` was checked for null and `op_count` is bounded.
-        let raw_ops = unsafe { std::slice::from_raw_parts(ops, op_count) };
+        let raw_ops = if op_count == 0 {
+            &[]
+        } else {
+            // SAFETY: `ops` was checked for null and `op_count` is bounded.
+            unsafe { std::slice::from_raw_parts(ops, op_count) }
+        };
         let mut converted = Vec::with_capacity(op_count);
         for raw in raw_ops {
-            converted.push(c_op_to_proto(raw)?);
+            // SAFETY: Caller guarantees valid string pointers inside each op.
+            converted.push(unsafe { c_op_to_proto(raw)? });
         }
         let frame = InputFrame {
             seat_id,
@@ -109,9 +119,9 @@ pub extern "C" fn mio_submit_frame(
 /// Destroys a previously created seat.
 ///
 /// # Safety
-/// `client` must be a valid handle from [`mio_connect`].
+/// `client` must be a valid handle from [`mio_connect`](super::mio_connect).
 #[no_mangle]
-pub extern "C" fn mio_destroy_seat(client: *mut MioClient, seat_id: u32) -> MioStatus {
+pub unsafe extern "C" fn mio_destroy_seat(client: *mut MioClient, seat_id: u32) -> MioStatus {
     ffi_guard(|| {
         if client.is_null() {
             return Err(MioStatus::NullPointer);

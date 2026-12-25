@@ -13,7 +13,7 @@ use crate::types::{MioClient, MioOverlayConfig};
 /// `client` must be a valid handle and `cfg` readable (including its string
 /// fields).
 #[no_mangle]
-pub extern "C" fn mio_configure_overlay(
+pub unsafe extern "C" fn mio_configure_overlay(
     client: *mut MioClient,
     seat_id: u32,
     cfg: *const MioOverlayConfig,
@@ -30,8 +30,10 @@ pub extern "C" fn mio_configure_overlay(
             exclude_from_capture: cfg.exclude_from_capture,
             rgba_color: cfg.rgba_color,
             cursor_style: cfg.cursor_style,
-            badge_text: c_str_to_string(cfg.badge_text)?,
-            theme_json: opt_c_str_to_string(cfg.theme_json)?,
+            // SAFETY: `cfg.badge_text` is readable and NUL-terminated per caller contract.
+            badge_text: unsafe { c_str_to_string(cfg.badge_text)? },
+            // SAFETY: `cfg.theme_json` is null or a valid NUL-terminated string per contract.
+            theme_json: unsafe { opt_c_str_to_string(cfg.theme_json)? },
         };
         client
             .inner

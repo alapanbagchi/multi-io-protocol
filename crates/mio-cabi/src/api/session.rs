@@ -18,7 +18,7 @@ use crate::types::{MioClient, MioEvent, MioHelloConfig};
 /// `cfg` must point to a readable [`MioHelloConfig`] and `out_client` to a
 /// writable `MioClient*` slot. All other pointer combinations are rejected.
 #[no_mangle]
-pub extern "C" fn mio_connect(
+pub unsafe extern "C" fn mio_connect(
     endpoint: *const c_char,
     cfg: *const MioHelloConfig,
     out_client: *mut *mut MioClient,
@@ -39,11 +39,14 @@ pub extern "C" fn mio_connect(
         let auth_token = if cfg.auth_token.is_null() {
             Vec::new()
         } else {
-            c_str_to_string(cfg.auth_token)?.into_bytes()
+            // SAFETY: `cfg.auth_token` is non-null and NUL-terminated per caller contract.
+            unsafe { c_str_to_string(cfg.auth_token)? }.into_bytes()
         };
         let config = ClientConfig {
-            endpoint: c_str_to_string(endpoint)?,
-            client_name: c_str_to_string(cfg.client_name)?,
+            // SAFETY: `endpoint` is a readable NUL-terminated C string per caller contract.
+            endpoint: unsafe { c_str_to_string(endpoint)? },
+            // SAFETY: `cfg.client_name` is a readable NUL-terminated string per contract.
+            client_name: unsafe { c_str_to_string(cfg.client_name)? },
             requested_caps: cfg.requested_caps,
             heartbeat_ms: cfg.heartbeat_ms,
             auth_token,
@@ -64,7 +67,7 @@ pub extern "C" fn mio_connect(
 /// `client` must be a valid handle from [`mio_connect`] and
 /// `out_daemon_time_ns` must be writable.
 #[no_mangle]
-pub extern "C" fn mio_ping(
+pub unsafe extern "C" fn mio_ping(
     client: *mut MioClient,
     nonce: u64,
     out_daemon_time_ns: *mut u64,
@@ -94,7 +97,7 @@ pub extern "C" fn mio_ping(
 /// # Safety
 /// `client` must be a valid handle and `out_event` writable.
 #[no_mangle]
-pub extern "C" fn mio_poll_event(
+pub unsafe extern "C" fn mio_poll_event(
     client: *mut MioClient,
     timeout_ms: u32,
     out_event: *mut MioEvent,
@@ -129,7 +132,7 @@ pub extern "C" fn mio_poll_event(
 /// `client` must either be `NULL` or a handle previously returned by
 /// [`mio_connect`] that has not already been disconnected.
 #[no_mangle]
-pub extern "C" fn mio_disconnect(client: *mut MioClient) {
+pub unsafe extern "C" fn mio_disconnect(client: *mut MioClient) {
     if client.is_null() {
         return;
     }

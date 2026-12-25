@@ -19,7 +19,7 @@ use crate::types::{MioCaptureFrame, MioClient};
 /// # Safety
 /// `client` must be valid, `target_ref` valid for non-`None` kinds, outputs writable.
 #[no_mangle]
-pub extern "C" fn mio_bind_target(
+pub unsafe extern "C" fn mio_bind_target(
     client: *mut MioClient,
     seat_id: u32,
     target_kind: u8,
@@ -34,7 +34,8 @@ pub extern "C" fn mio_bind_target(
         }
         let kind = TargetKind::from_u8(target_kind).ok_or(MioStatus::InvalidArg)?;
         let lease = LeaseMode::from_u8(lease_mode).ok_or(MioStatus::InvalidArg)?;
-        let target_ref = target_ref_bytes(kind, target_ref)?;
+        // SAFETY: Caller guarantees `target_ref` is valid for non-None kinds.
+        let target_ref = unsafe { target_ref_bytes(kind, target_ref)? };
         // SAFETY: `client` was checked for null.
         let client = unsafe { &mut *client };
         let bound = client
@@ -60,23 +61,26 @@ pub extern "C" fn mio_bind_target(
 /// # Safety
 /// `client` must be valid and `out_json` writable.
 #[no_mangle]
-pub extern "C" fn mio_list_workspaces_json(
+pub unsafe extern "C" fn mio_list_workspaces_json(
     client: *mut MioClient,
     out_json: *mut *mut c_char,
 ) -> MioStatus {
-    write_json(out_json, || {
-        if client.is_null() {
-            return Err(MioStatus::NullPointer);
-        }
-        // SAFETY: `client` was checked for null.
-        let client = unsafe { &mut *client };
-        let workspaces = client
-            .inner
-            .list_workspaces()
-            .map_err(|err| MioStatus::from(&err))?;
-        let items: Vec<Value> = workspaces.iter().map(workspace_json).collect();
-        Ok(json!({ "workspaces": items }))
-    })
+    // SAFETY: Caller guarantees `out_json` is writable when non-null.
+    unsafe {
+        write_json(out_json, || {
+            if client.is_null() {
+                return Err(MioStatus::NullPointer);
+            }
+            // SAFETY: `client` was checked for null.
+            let client = &mut *client;
+            let workspaces = client
+                .inner
+                .list_workspaces()
+                .map_err(|err| MioStatus::from(&err))?;
+            let items: Vec<Value> = workspaces.iter().map(workspace_json).collect();
+            Ok(json!({ "workspaces": items }))
+        })
+    }
 }
 
 /// Lists windows in a workspace as a JSON string.
@@ -84,24 +88,27 @@ pub extern "C" fn mio_list_workspaces_json(
 /// # Safety
 /// `client` must be valid and `out_json` writable.
 #[no_mangle]
-pub extern "C" fn mio_list_windows_json(
+pub unsafe extern "C" fn mio_list_windows_json(
     client: *mut MioClient,
     workspace_id: u32,
     out_json: *mut *mut c_char,
 ) -> MioStatus {
-    write_json(out_json, || {
-        if client.is_null() {
-            return Err(MioStatus::NullPointer);
-        }
-        // SAFETY: `client` was checked for null.
-        let client = unsafe { &mut *client };
-        let windows = client
-            .inner
-            .list_windows(workspace_id)
-            .map_err(|err| MioStatus::from(&err))?;
-        let items: Vec<Value> = windows.iter().map(window_json).collect();
-        Ok(json!({ "workspace_id": workspace_id, "windows": items }))
-    })
+    // SAFETY: Caller guarantees `out_json` is writable when non-null.
+    unsafe {
+        write_json(out_json, || {
+            if client.is_null() {
+                return Err(MioStatus::NullPointer);
+            }
+            // SAFETY: `client` was checked for null.
+            let client = &mut *client;
+            let windows = client
+                .inner
+                .list_windows(workspace_id)
+                .map_err(|err| MioStatus::from(&err))?;
+            let items: Vec<Value> = windows.iter().map(window_json).collect();
+            Ok(json!({ "workspace_id": workspace_id, "windows": items }))
+        })
+    }
 }
 
 /// Inspects a window's semantic tree as a JSON string.
@@ -109,7 +116,7 @@ pub extern "C" fn mio_list_windows_json(
 /// # Safety
 /// `client` must be valid and `out_json` writable.
 #[no_mangle]
-pub extern "C" fn mio_inspect_window_json(
+pub unsafe extern "C" fn mio_inspect_window_json(
     client: *mut MioClient,
     workspace_id: u32,
     window_id: u64,
@@ -117,19 +124,22 @@ pub extern "C" fn mio_inspect_window_json(
     max_elements: u16,
     out_json: *mut *mut c_char,
 ) -> MioStatus {
-    write_json(out_json, || {
-        if client.is_null() {
-            return Err(MioStatus::NullPointer);
-        }
-        // SAFETY: `client` was checked for null.
-        let client = unsafe { &mut *client };
-        let tree = client
-            .inner
-            .inspect_window(workspace_id, window_id, max_depth, max_elements)
-            .map_err(|err| MioStatus::from(&err))?;
-        let elements: Vec<Value> = tree.elements.iter().map(element_json).collect();
-        Ok(json!({ "window_id": tree.window_id, "elements": elements }))
-    })
+    // SAFETY: Caller guarantees `out_json` is writable when non-null.
+    unsafe {
+        write_json(out_json, || {
+            if client.is_null() {
+                return Err(MioStatus::NullPointer);
+            }
+            // SAFETY: `client` was checked for null.
+            let client = &mut *client;
+            let tree = client
+                .inner
+                .inspect_window(workspace_id, window_id, max_depth, max_elements)
+                .map_err(|err| MioStatus::from(&err))?;
+            let elements: Vec<Value> = tree.elements.iter().map(element_json).collect();
+            Ok(json!({ "window_id": tree.window_id, "elements": elements }))
+        })
+    }
 }
 
 /// Captures a window or region as encoded image bytes.
@@ -137,7 +147,7 @@ pub extern "C" fn mio_inspect_window_json(
 /// # Safety
 /// `client` must be valid and `out_frame` writable.
 #[no_mangle]
-pub extern "C" fn mio_capture_target(
+pub unsafe extern "C" fn mio_capture_target(
     client: *mut MioClient,
     workspace_id: u32,
     window_id: u64,
@@ -178,7 +188,7 @@ pub extern "C" fn mio_capture_target(
 /// # Safety
 /// `client` must be a valid handle.
 #[no_mangle]
-pub extern "C" fn mio_resume_emergency_stop(client: *mut MioClient) -> MioStatus {
+pub unsafe extern "C" fn mio_resume_emergency_stop(client: *mut MioClient) -> MioStatus {
     ffi_guard(|| {
         if client.is_null() {
             return Err(MioStatus::NullPointer);
@@ -197,7 +207,7 @@ pub extern "C" fn mio_resume_emergency_stop(client: *mut MioClient) -> MioStatus
 /// # Safety
 /// `ptr` must be `NULL` or returned by a `mio_*_json` entry point.
 #[no_mangle]
-pub extern "C" fn mio_free_string(ptr: *mut c_char) {
+pub unsafe extern "C" fn mio_free_string(ptr: *mut c_char) {
     if ptr.is_null() {
         return;
     }
@@ -212,7 +222,7 @@ pub extern "C" fn mio_free_string(ptr: *mut c_char) {
 /// # Safety
 /// `ptr` must be `NULL` or match allocation from [`mio_capture_target`].
 #[no_mangle]
-pub extern "C" fn mio_free_bytes(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn mio_free_bytes(ptr: *mut u8, len: usize) {
     if ptr.is_null() || len == 0 {
         return;
     }

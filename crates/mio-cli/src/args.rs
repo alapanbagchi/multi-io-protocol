@@ -3,12 +3,12 @@
 use clap::{Parser, Subcommand};
 use mio_proto::DEFAULT_WINDOWS_PIPE;
 
-/// Diagnostic CLI, overlay demo, and latency profiler for `mio-daemon`.
+/// Command-line inspection and diagnostic client for MIO.
 #[derive(Debug, Parser)]
 #[command(
     name = "mio-cli",
     version,
-    about = "Diagnostic CLI, overlay demo, and latency profiler for MIO"
+    about = "Command-line inspection and diagnostic client for MIO"
 )]
 pub(crate) struct Cli {
     /// MIO daemon IPC endpoint.
@@ -69,21 +69,6 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = 64)]
         max_elements: u16,
     },
-    /// Animate colored virtual seats with highlight and pulse annotations.
-    DemoOverlay {
-        /// Number of virtual seats to animate.
-        #[arg(default_value_t = 2)]
-        seats: u32,
-        /// Duration of the animation in seconds.
-        #[arg(default_value_t = 5)]
-        duration_secs: u64,
-        /// Hide overlays from screen capture.
-        #[arg(default_value_t = true, action = clap::ArgAction::Set)]
-        exclude_from_capture: bool,
-        /// Cursor theme preset, inline JSON, or `@path` to a theme JSON file.
-        #[arg(long)]
-        theme: Option<String>,
-    },
     /// Submit a `TextCommit` operation through a temporary seat.
     SendText {
         /// Bind the seat to a window identifier.
@@ -98,15 +83,6 @@ pub(crate) enum Command {
         /// Replace the focused field value instead of appending.
         #[arg(long, default_value_t = false)]
         replace: bool,
-    },
-    /// Measure multi-seat pointer-frame throughput and latency percentiles.
-    Bench {
-        /// Number of concurrent virtual seats.
-        #[arg(default_value_t = 4)]
-        seats: u32,
-        /// Number of pointer frames submitted per seat.
-        #[arg(default_value_t = 250)]
-        frames_per_seat: u32,
     },
     /// Capture a window or desktop region and write PNG bytes to `--out`.
     Capture {
@@ -134,4 +110,74 @@ pub(crate) enum Command {
     },
     /// Clear an active daemon emergency stop and resume seats.
     ResumeStop,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{parse_u64_radix, Cli, Command};
+    use clap::Parser;
+
+    #[test]
+    fn parse_u64_radix_handles_decimal_hex_whitespace_and_invalid() {
+        assert_eq!(parse_u64_radix("0"), Ok(0));
+        assert_eq!(parse_u64_radix("42"), Ok(42));
+        assert_eq!(parse_u64_radix("  12345  "), Ok(12_345));
+        assert_eq!(parse_u64_radix("0x1a2b"), Ok(0x1a2b));
+        assert_eq!(parse_u64_radix("  0XDEADBEEF "), Ok(0xDEAD_BEEF));
+        assert!(parse_u64_radix("").is_err());
+        assert!(parse_u64_radix("0x").is_err());
+        assert!(parse_u64_radix("0xZZ").is_err());
+        assert!(parse_u64_radix("-1").is_err());
+    }
+
+    #[test]
+    fn cli_parses_protocol_diagnostic_subcommands() {
+        let ping = Cli::try_parse_from(["mio-cli", "ping", "3"]).expect("parse ping");
+        assert!(matches!(ping.command, Command::Ping { count: 3 }));
+
+        let inspect = Cli::try_parse_from([
+            "mio-cli",
+            "--endpoint",
+            r"\\.\pipe\test",
+            "inspect",
+            "0x100",
+            "--max-depth",
+            "6",
+            "--max-elements",
+            "128",
+        ])
+        .expect("parse inspect");
+        assert_eq!(inspect.endpoint, r"\\.\pipe\test");
+        assert!(matches!(
+            inspect.command,
+            Command::Inspect {
+                window_id: 0x100,
+                workspace_id: 1,
+                max_depth: 6,
+                max_elements: 128,
+            }
+        ));
+
+        let capture = Cli::try_parse_from([
+            "mio-cli",
+            "capture",
+            "--window-id",
+            "0X2A",
+            "--out",
+            "shot.png",
+        ])
+        .expect("parse capture");
+        match capture.command {
+            Command::Capture { window_id, out, .. } => {
+                assert_eq!(window_id, 0x2A);
+                assert_eq!(out, PathBuf::from("shot.png"));
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        assert!(Cli::try_parse_from(["mio-cli", "unknown-subcommand"]).is_err());
+        assert!(Cli::try_parse_from(["mio-cli", "inspect", "not-a-number"]).is_err());
+    }
 }

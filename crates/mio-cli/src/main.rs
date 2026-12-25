@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Diagnostic CLI for `mio-daemon`: inspection, overlay demo, text input, and benchmarks.
+//! Command-line inspection and diagnostic client for MIO.
 
 mod args;
 mod commands;
@@ -62,20 +62,6 @@ fn run(cli: Cli) -> Result<()> {
                 max_elements,
             )
         }),
-        Command::DemoOverlay {
-            seats,
-            duration_secs,
-            exclude_from_capture,
-            theme,
-        } => with_client(&endpoint, &client_name, &auth_token, |client| {
-            commands::overlay::run_demo_overlay(
-                client,
-                seats,
-                duration_secs,
-                exclude_from_capture,
-                theme.as_deref(),
-            )
-        }),
         Command::SendText {
             window_id,
             cdp_url,
@@ -84,12 +70,6 @@ fn run(cli: Cli) -> Result<()> {
         } => with_client(&endpoint, &client_name, &auth_token, |client| {
             commands::input::run_send_text(client, window_id, cdp_url.as_deref(), &text, replace)
         }),
-        Command::Bench {
-            seats,
-            frames_per_seat,
-        } => {
-            commands::bench::run_bench(&endpoint, &client_name, &auth_token, seats, frames_per_seat)
-        }
         Command::Capture {
             window_id,
             region_id,

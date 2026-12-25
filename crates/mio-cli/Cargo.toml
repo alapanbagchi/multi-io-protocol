@@ -1,6 +1,6 @@
 [package]
 name = "mio-cli"
-description = "Diagnostic CLI, overlay demo, and latency profiler for mio-daemon"
+description = "Command-line inspection and diagnostic client for MIO"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

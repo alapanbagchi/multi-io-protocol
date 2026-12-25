@@ -71,7 +71,6 @@ pub(crate) fn destroy_seat(server: &mut McpServer, args: &Value) -> Result<Value
 /// `mio_bind_target`: bind a seat to a window, PID, or CDP endpoint.
 pub(crate) fn bind_target(server: &mut McpServer, args: &Value) -> Result<Value> {
     let seat_id = required_u32(args, "seat_id")?;
-    let _workspace_id = optional_u32_value(args, "workspace_id")?;
     let window_id = optional_u64(args, "window_id")?;
     let pid = optional_u32_value(args, "pid")?;
     let cdp_url = optional_str(args, "cdp_url")?;

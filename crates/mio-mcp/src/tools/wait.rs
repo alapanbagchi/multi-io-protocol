@@ -1,4 +1,4 @@
-//! Native daemon-side state waiters (#2): UIA presence and visual change.
+//! Native daemon-side state waiters: UIA presence and visual change.
 
 use std::time::{Duration, Instant};
 

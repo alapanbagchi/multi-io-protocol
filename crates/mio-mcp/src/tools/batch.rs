@@ -1,4 +1,4 @@
-//! Atomic multi-step batch runner (#1).
+//! Atomic multi-step batch runner.
 
 use std::time::Duration;
 

@@ -1,5 +1,9 @@
 //! Coordinate-space conversions between desktop, windows, regions, and images.
 
+mod image;
+
+pub use image::{capture_scales, containing_region_id, image_to_desktop};
+
 use anyhow::{anyhow, bail, Result};
 use mio_proto::{
     Region, WindowInfo, WorkspaceInfo, REGION_FLAG_PRIMARY, SHARED_DESKTOP_WORKSPACE_ID,
@@ -26,9 +30,13 @@ pub struct ResolvedPoint {
 /// Desktop/source pixel bounds of a captured window or region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceBounds {
+    /// Left edge in desktop pixels.
     pub x: i32,
+    /// Top edge in desktop pixels.
     pub y: i32,
+    /// Width in desktop pixels.
     pub width: u32,
+    /// Height in desktop pixels.
     pub height: u32,
 }
 
@@ -42,12 +50,14 @@ pub fn scale_axis(fp16: u32) -> f32 {
     }
 }
 
+/// Converts a logical extent to a physical pixel extent using a 16.16 scale.
 #[must_use]
 pub fn physical_extent(logical: u32, fp16: u32) -> u32 {
     let extent = f64::from(logical) * f64::from(scale_axis(fp16));
     extent.round().clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
+/// Returns the physical desktop-pixel bounds of a region.
 #[must_use]
 pub fn region_bounds(region: &Region) -> SourceBounds {
     SourceBounds {
@@ -58,6 +68,7 @@ pub fn region_bounds(region: &Region) -> SourceBounds {
     }
 }
 
+/// Returns the desktop-pixel bounds of a window.
 #[must_use]
 pub fn window_bounds(window: &WindowInfo) -> SourceBounds {
     SourceBounds {
@@ -68,6 +79,7 @@ pub fn window_bounds(window: &WindowInfo) -> SourceBounds {
     }
 }
 
+/// Selects an explicit region, or the primary/first region when `region_id` is zero.
 #[must_use]
 pub fn select_region(regions: &[Region], region_id: u32) -> Option<&Region> {
     if region_id != 0 {
@@ -79,6 +91,7 @@ pub fn select_region(regions: &[Region], region_id: u32) -> Option<&Region> {
         .or_else(|| regions.first())
 }
 
+/// Returns the regions belonging to a workspace, or an empty slice if absent.
 #[must_use]
 pub fn workspace_regions(workspaces: &[WorkspaceInfo], workspace_id: u32) -> &[Region] {
     workspaces
@@ -87,6 +100,7 @@ pub fn workspace_regions(workspaces: &[WorkspaceInfo], workspace_id: u32) -> &[R
         .map_or(&[], |workspace| workspace.regions.as_slice())
 }
 
+/// Resolves desktop-pixel coordinates into region-local logical coordinates.
 pub fn desktop_to_region(regions: &[Region], x: f32, y: f32) -> Result<ResolvedPoint> {
     if !x.is_finite() || !y.is_finite() {
         bail!("coordinates must be finite");
@@ -108,6 +122,7 @@ pub fn desktop_to_region(regions: &[Region], x: f32, y: f32) -> Result<ResolvedP
     bail!("desktop coordinates ({x}, {y}) are outside all workspace regions")
 }
 
+/// Resolves window-local coordinates into region-local logical coordinates.
 pub fn window_to_region(
     regions: &[Region],
     window: &WindowInfo,
@@ -119,37 +134,6 @@ pub fn window_to_region(
         window.bounds.x as f32 + x,
         window.bounds.y as f32 + y,
     )
-}
-
-pub fn image_to_desktop(
-    bounds: &SourceBounds,
-    image_width: u32,
-    image_height: u32,
-    x: f32,
-    y: f32,
-) -> Result<(f32, f32)> {
-    if image_width == 0 || image_height == 0 {
-        bail!("image_width and image_height must be positive");
-    }
-    let (sx, sy) = capture_scales(bounds.width, bounds.height, image_width, image_height);
-    Ok((bounds.x as f32 + x * sx, bounds.y as f32 + y * sy))
-}
-
-#[must_use]
-pub fn containing_region_id(regions: &[Region], bounds: &SourceBounds) -> Option<u32> {
-    let center_x = bounds.x as f32 + bounds.width as f32 / 2.0;
-    let center_y = bounds.y as f32 + bounds.height as f32 / 2.0;
-    desktop_to_region(regions, center_x, center_y)
-        .or_else(|_| desktop_to_region(regions, bounds.x as f32, bounds.y as f32))
-        .ok()
-        .map(|point| point.region_id)
-}
-
-#[must_use]
-pub fn capture_scales(sx: u32, sy: u32, fw: u32, fh: u32) -> (f32, f32) {
-    let scale_x = if fw == 0 { 1.0 } else { sx as f32 / fw as f32 };
-    let scale_y = if fh == 0 { 1.0 } else { sy as f32 / fh as f32 };
-    (scale_x, scale_y)
 }
 
 pub(crate) fn resolve_pointer(

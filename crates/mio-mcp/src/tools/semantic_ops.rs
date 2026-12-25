@@ -1,4 +1,4 @@
-//! Live semantic locators, teleport click, and form fill tools (#5).
+//! Live semantic locators, teleport click, and form fill tools.
 
 use anyhow::{anyhow, bail, Result};
 use mio_proto::{

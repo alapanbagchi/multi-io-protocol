@@ -79,7 +79,6 @@ pub(super) fn base_tools() -> Vec<ToolDef> {
                 "type": "object",
                 "properties": {
                     "seat_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
-                    "workspace_id": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
                     "window_id": { "type": "integer", "minimum": 0 },
                     "pid": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
                     "cdp_url": { "type": "string" },

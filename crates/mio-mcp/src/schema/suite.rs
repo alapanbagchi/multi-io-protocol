@@ -1,4 +1,4 @@
-//! Schemas for the Agent-Native MCP Superpower Suite tools (#1-#6).
+//! Schemas for high-level MCP automation and verification tools.
 
 use serde_json::{json, Value};
 
@@ -183,7 +183,7 @@ pub(super) fn suite_tools() -> Vec<ToolDef> {
         ),
         tool(
             "mio_insert_block",
-            "Commit up to 64 KiB of text in <=4096-byte chunks via the bulk-paste fast path.",
+            "Commit up to 64 KiB of text in <=4096-byte chunks via targeted text delivery.",
             json!({
                 "type": "object",
                 "properties": {

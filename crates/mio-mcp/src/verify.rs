@@ -26,10 +26,15 @@ const VERIFY_PIXEL_THRESHOLD: f32 = 0.1;
 /// Pre-action snapshot of UIA element signatures and optional downsampled pixels.
 #[derive(Debug, Clone)]
 pub struct BeforeSnapshot {
+    /// Workspace containing the inspected window.
     pub workspace_id: u32,
+    /// Window inspected before the action.
     pub window_id: u64,
+    /// Verification depth used for this snapshot.
     pub mode: VerifyMode,
+    /// Element signatures paired with their captured UI Automation data.
     pub elements: Vec<(String, UiElementInfo)>,
+    /// Optional `(width, height, RGB bytes)` pixel snapshot for full mode.
     pub pixels: Option<(u32, u32, Vec<u8>)>,
 }
 

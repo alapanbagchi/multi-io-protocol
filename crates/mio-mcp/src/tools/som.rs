@@ -1,4 +1,4 @@
-//! Set-of-Mark capture and mark action tools (#4).
+//! Set-of-Mark capture and mark action tools.
 
 use anyhow::{anyhow, bail, Result};
 use mio_proto::{

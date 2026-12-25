@@ -9,7 +9,9 @@ const SETTLE_UIA_MS: u64 = 25;
 /// Selects whether verification includes pixel capture or only UI structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerifyMode {
+    /// Compare both UI Automation structure and downsampled pixels.
     Full,
+    /// Compare only UI Automation structure.
     Uia,
 }
 

@@ -136,7 +136,7 @@ fn diff_ui_elements_reports_signatures_and_structured_elements() {
 }
 
 #[test]
-fn tool_schemas_expose_uniform_verify_and_bind_workspace_fields() {
+fn tool_schemas_expose_uniform_verify_and_bind_fields() {
     let definitions = tool_definitions();
     let find = |name: &str| {
         definitions
@@ -180,10 +180,9 @@ fn tool_schemas_expose_uniform_verify_and_bind_workspace_fields() {
     }
 
     let bind = find("mio_bind_target");
-    assert_eq!(
-        bind.input_schema["properties"]["workspace_id"],
-        json!({ "type": "integer", "minimum": 0, "maximum": 4294967295u64 })
-    );
+    assert!(bind.input_schema["properties"]
+        .get("workspace_id")
+        .is_none());
     let required: Vec<&str> = bind.input_schema["required"]
         .as_array()
         .expect("required")

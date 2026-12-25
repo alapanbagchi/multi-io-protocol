@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32" fill="none" role="img" aria-label="MIO Mark">
+  <style>
+    .mio-primary { fill: #211E1E; }
+    .mio-echo { fill: #B7B1B1; }
+    @media (prefers-color-scheme: dark) {
+      .mio-primary { fill: #F1ECEC; }
+      .mio-echo { fill: #5A5555; }
+    }
+  </style>
+  <polygon class="mio-echo" points="15,13 30,19 23.2,21.4 20.8,28.5"/>
+  <polygon class="mio-primary" points="3,3 19,9.5 11.8,12.1 9.2,19.5"/>
+</svg>

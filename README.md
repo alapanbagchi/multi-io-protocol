@@ -1,12 +1,24 @@
-# MIO — Multi-IO Protocol & Virtual Seat Runtime for AI Agents
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mio-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/mio-logo-light.svg" />
+    <img alt="MIO" src="docs/assets/mio-logo-light.svg" height="56" />
+  </picture>
+</p>
 
-**Agent-first, sub-millisecond multi-cursor and multi-keyboard desktop control — built for parallel AI agents without disrupting a human's workflow.**
+<h3 align="center">Multi-IO Protocol &amp; Virtual Seat Runtime for AI Agents</h3>
 
-[![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11%20(tested)-0078D6)](#platform-support--roadmap)
-[![Future Scope: Linux & macOS](https://img.shields.io/badge/future%20scope-Linux%20%7C%20macOS-555555)](#platform-support--roadmap)
-[![Language: Rust](https://img.shields.io/badge/built%20with-Rust%20(10%20crates%20%2B%20C%20ABI)-DEA584)](#workspace-architecture)
-[![MCP: 27 Agent Tools](https://img.shields.io/badge/MCP-27%20native%20tools-10B981)](#4-connect-ai-agents-via-mio-mcp)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+<p align="center">
+  <strong>Agent-first, sub-millisecond multi-cursor and multi-keyboard desktop control — built for parallel AI agents without disrupting a human's workflow.</strong>
+</p>
+
+<p align="center">
+  <a href="#platform-support--roadmap"><img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(tested)-0078D6" alt="Platform: Windows 10/11" /></a>
+  <a href="#platform-support--roadmap"><img src="https://img.shields.io/badge/future%20scope-Linux%20%7C%20macOS-555555" alt="Future Scope: Linux and macOS" /></a>
+  <a href="#workspace-architecture"><img src="https://img.shields.io/badge/built%20with-Rust%20(10%20crates%20%2B%20C%20ABI)-DEA584" alt="Built with Rust" /></a>
+  <a href="#4-connect-ai-agents-via-mio-mcp"><img src="https://img.shields.io/badge/MCP-27%20native%20tools-10B981" alt="MCP: 27 Agent Tools" /></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0" /></a>
+</p>
 
 > **Current Support:** Built, benchmarked, and verified exclusively on **Windows 10 (2004+) / Windows 11**.  
 > **Future Scope:** Linux (Wayland / `libei` / `wlroots`), macOS (`AXUIElement` / `CGEventPostToPid` / `Virtualization.framework`), and Windows isolated display/session workspaces (`IddCx` / Agent Workspace). **Contributions are warmly welcome.**

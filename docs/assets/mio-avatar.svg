@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32" fill="none" role="img" aria-label="MIO Avatar">
+  <rect x="0.5" y="0.5" width="31" height="31" fill="#181616" stroke="#3E3A3A" shape-rendering="crispEdges"/>
+  <polygon points="15,14 27,18.8 21.5,20.8 19.6,26.5" fill="#757070"/>
+  <polygon points="5,5 18,10.2 12.1,12.3 10,18.5" fill="#F1ECEC"/>
+</svg>

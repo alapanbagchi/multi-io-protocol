@@ -17,18 +17,20 @@ multi-io-protocol/
 │   ├── architecture.md            # This document
 │   └── adr/                       # Architecture Decision Records
 ├── crates/
-│   ├── mio-proto/                 # Pure Rust, no-std friendly wire types, codec, HID keymap tables
-│   ├── mio-core/                  # Session/Seat state machines, Dead-Man Tracker, Lease & Arbitration Engine, Policy Guard
-│   ├── mio-overlay/               # Cross-platform cursor/annotation overlay abstraction + capture-exclusion
-│   ├── mio-backend-win/           # Windows 10/11 backend (windows-rs: UIA, SyntheticPointer, PostMessage, RawInput, DirectComposition, IddCx/Session)
-│   ├── mio-backend-linux/         # Linux backend (reis/libei, Wayland ext-transient-seat, X11 MPX, wlroots headless)
-│   ├── mio-backend-macos/         # Phase 2: macOS backend (AXUIElement, CGEventPostToPid, ScreenCaptureKit, Virtualization.framework)
-│   ├── mio-bridge-cdp/            # Optional zero-injection Chromium/Electron CDP bridge for true concurrent browser input
-│   ├── mio-daemon/                # Native background daemon executable (IPC listener, shm poller, tray/kill-switch)
-│   ├── mio-cabi/                  # C-compatible dynamic/static client library (cbindgen -> include/mio.h)
-│   └── mio-cli/                   # Diagnostic CLI, multi-cursor stress tester, latency profiler
+│   ├── mio-proto/                 # Pure Rust wire types, binary codec, SHM record layout, and USB HID keymaps
+│   ├── mio-core/                  # Session/Seat state machines, Dead-Man Tracker, Lease/RegionLock & Arbitration Engine, Policy Guard
+│   ├── mio-overlay/               # Cross-platform cursor/annotation/trail overlay engine + DirectComposition renderer
+│   ├── mio-backend-win/           # Windows 10/11 backend (windows-rs: UIA, SyntheticPointer, PostMessage, RawInput, GDI capture, SHM ring)
+│   ├── mio-bridge-cdp/            # Optional zero-injection Chromium/Electron CDP bridge and loopback target discovery
+│   ├── mio-client/                # Native Rust IPC client over Named Pipe / generic streams + Windows ShmRingWriter
+│   ├── mio-daemon/                # Native background daemon executable (IPC listener, SHM poller, tray/kill-switch, audit log)
+│   ├── mio-cabi/                  # C-compatible dynamic/static client library matching include/mio.h
+│   ├── mio-cli/                   # Command-line inspection and diagnostic client for MIO
+│   ├── mio-mcp/                   # Stdio MCP server exposing 27 agent-native tools over mio-client
+│   ├── mio-backend-linux/         # Planned (Phase 2): Linux backend (reis/libei, Wayland ext-transient-seat, X11 MPX, wlroots headless)
+│   └── mio-backend-macos/         # Planned (Phase 4): macOS backend (AXUIElement, CGEventPostToPid, ScreenCaptureKit, Virtualization.framework)
 └── include/
-    └── mio.h                      # Auto-generated C header from mio-cabi
+    └── mio.h                      # C99/C++11 header matching crates/mio-cabi/src/
 ```
 
 ### Dependency & Safety Hygiene
@@ -85,7 +87,7 @@ When a seat targets `(region_id, x, y)` or a bound `HWND`:
    * Check protected process status (`PROCESS_PROTECTION_INFORMATION`), fullscreen-exclusive D3D/DXGI state, and user/default denylist (anti-cheat launchers, games, password managers) → `TIER_BLOCKED_BY_POLICY`.
 2. **Tier 2 — Semantic / Direct App Bridge (Preferred for Simultaneous Typing & Clicking):**
    * **Chromium / Electron Bridge (`mio-bridge-cdp`):** If the target app has an opted-in debug/CDP socket (browser or Electron app), route `Pointer*`, `KeyEvent`, and `TextCommit` over CDP `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText`. Supports **100% true simultaneous multi-agent interaction** even in occluded or off-screen windows.
-   * **Windows UI Automation (`IUIAutomation`):** Resolve element at `(x, y)` via `ElementFromPoint` (or by locator). Execute `IInvokeProvider::Invoke`, `IValueProvider::SetValue`, `IToggleProvider::Toggle`, `IScrollProvider::Scroll`. Does **not** move the physical mouse or steal foreground focus.
+   * **Windows UI Automation (`IUIAutomation`):** Dedicated COM MTA worker with bounded `IUIAutomation2::put_TransactionTimeout` and batched `IUIAutomationCacheRequest` property reads (BFS depth 24, 512 elements, empty-wrapper skipping). Executes `IInvokeProvider::Invoke`, `IValueProvider::SetValue`, `IToggleProvider::Toggle`, and `IScrollProvider::Scroll` without moving the physical mouse or stealing focus.
 3. **Tier 3 — Synthetic Multi-Pointer + Targeted Win32 Messages:**
    * **Pointer:** Use `CreateSyntheticPointerDevice` (`PT_TOUCH` | `PT_PEN`, Win 10 1809+) / `CreateSyntheticPointerDevice2` (Win 11, adding `PT_TOUCHPAD`) + `InjectSyntheticPointerInput`. Assign a distinct `pointerId` per `Seat` so multiple agents can click/drag simultaneously on touch/pointer-aware Win32/WPF/WinUI/UWP apps without moving the system mouse cursor.
    * **Typing (`TextCommit` / `KeyEvent`):** For standard Win32 controls that respond to background messages, dispatch `PostMessageW(hwnd, WM_CHAR / WM_KEYDOWN / WM_KEYUP, ...)` directly to the child control `HWND`.
@@ -96,7 +98,7 @@ When a seat targets `(region_id, x, y)` or a bound `HWND`:
 #### Windows Cursor Overlay (`mio-overlay` on Win32)
 * Single desktop-spanning borderless window with extended styles:
   * `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`
-* Rendered via **DirectComposition + Direct2D** for tear-free, low-CPU hardware compositing of N colored agent cursors, badges, and Skydive-style highlight boxes.
+* Rendered via **DirectComposition + Direct2D** for tear-free, low-CPU hardware compositing of N colored agent cursors, badges, teleport trails, and highlight boxes.
 * Capture isolation controlled dynamically via **`SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)`** so vision agents don't see overlays unless explicitly composited into their own observation pipeline.
 
 #### Windows Isolated Workspaces
@@ -118,7 +120,7 @@ When a seat targets `(region_id, x, y)` or a bound `HWND`:
 3. **Human Preemption:**
    * Monitor primary physical seat (`seat0`) motion/key events via compositor input-capture or passive event stream; emit `SeatYield` to shared-desktop agent seats immediately.
 
-#### Isolated Parallel Workspaces (Linux Superpower)
+#### Isolated Parallel Workspaces
 * `CreateWorkspace(IsolatedSession)` launches a lightweight **headless Wayland compositor instance** (e.g., embedded `wlroots` / `smithay`-based headless compositor or managed `weston --backend=headless` / `cage` session) with its own `WAYLAND_DISPLAY` socket (`mio-ws-<id>`).
 * Applications launched inside that workspace render GPU-accelerated via DRM render nodes (`/dev/dri/renderD128`) and expose zero-copy DMA-BUF screen capture over PipeWire or `zwlr_screencopy_manager_v1`.
 * Overhead per isolated workspace is tens of megabytes of RAM (orders of magnitude lighter than a VM), with **100% true simultaneous focus, cursors, and typing**.
@@ -133,7 +135,7 @@ When a seat targets `(region_id, x, y)` or a bound `HWND`:
   * Tier 2: **`AXUIElement`** (`AXPress`, `AXValue`, `AXSetValue`) + **CDP** for Chromium/Electron apps.
   * Tier 3: **`CGEventPostToPid`** for PID-targeted background events (strictly using public APIs by default; no private SPI required for safe mode).
   * Tier 4: Cooperative `CGEventPost` gated by a listen-only `CGEventTap` human-preemption watcher.
-  * Overlay: Borderless floating `NSWindow` with `ignoresMouseEvents = true`, `collectionBehavior = [.canJoinAllSpaces, .stationary]`, and `sharingType = .none` paired with ScreenCaptureKit `SCContentFilter` window exclusion (since `sharingType` behavior with ScreenCaptureKit varies across macOS versions).
+  * Overlay: Borderless floating `NSWindow` with `ignoresMouseEvents = true` and `collectionBehavior = [.canJoinAllSpaces, .stationary]`, excluded from captures explicitly via `ScreenCaptureKit` `SCContentFilter(display:excludingWindows:)` (do not rely on legacy `NSWindow.SharingType.none`, which Apple marks unused on modern macOS).
 * **Isolated Workspaces:**
   * `IsolatedVisual`: Deferred from the default public-API profile (`CGVirtualDisplay` is an undocumented private CoreGraphics API; public support requires a DriverKit display extension).
   * `IsolatedSession`: `Virtualization.framework` lightweight guest VM running a `mio-daemon` worker, paired with `ScreenCaptureKit` where host capture is used.
@@ -158,18 +160,19 @@ Every `SubmitFrame` and `BindTarget` passes through `mio-core::policy::PolicyGua
 
 ## 5. C ABI & Client Ecosystem (`mio-cabi`)
 
-`mio-cabi` compiles to `mio_client.dll` / `libmio_client.so` / `libmio_client.dylib` and auto-generates `include/mio.h`:
+`mio-cabi` compiles to `mio_client_cabi.dll` / `libmio_client_cabi.so` / `libmio_client_cabi.dylib` matching [`include/mio.h`](../include/mio.h):
 
 ```c
-// Conceptual C ABI surface (include/mio.h)
+// Core C ABI surface (see include/mio.h for the full API)
 typedef struct MioClient MioClient;
 
-MioStatus mio_connect(const char* endpoint, const MioHelloConfig* cfg, MioClient** out_client);
-MioStatus mio_create_seat(MioClient* c, uint32_t workspace_id, const MioSeatConfig* cfg, uint32_t* out_seat_id);
-MioStatus mio_submit_frame(MioClient* c, uint32_t seat_id, const MioInputOp* ops, size_t op_count);
-MioStatus mio_poll_event(MioClient* c, MioEvent* out_event, uint32_t timeout_ms);
-MioStatus mio_destroy_seat(MioClient* c, uint32_t seat_id);
-void      mio_disconnect(MioClient* c);
+MioStatus mio_connect(const char *endpoint, const MioHelloConfig *cfg, MioClient **out_client);
+MioStatus mio_create_seat(MioClient *client, uint32_t workspace_id, const MioSeatConfig *cfg, uint32_t *out_seat_id);
+MioStatus mio_submit_frame(MioClient *client, uint32_t seat_id, uint32_t frame_seq,
+                           const MioInputOp *ops, size_t op_count, MioFrameAck *out_ack);
+MioStatus mio_poll_event(MioClient *client, uint32_t timeout_ms, MioEvent *out_event);
+MioStatus mio_destroy_seat(MioClient *client, uint32_t seat_id);
+void      mio_disconnect(MioClient *client);
 ```
 
 This lets Rust, C/C++, TypeScript (`napi-rs`/FFI), Go (`cgo`), Swift, and MCP servers consume MIO natively with zero reimplementation of framing or shm ring buffers.
@@ -180,7 +183,7 @@ This lets Rust, C/C++, TypeScript (`napi-rs`/FFI), Go (`cgo`), Swift, and MCP se
 
 1. **Protocol & Fuzz Testing (`mio-proto`):** Property-based roundtrip tests (`proptest`) + `cargo-fuzz` over the binary frame decoder to guarantee zero panics on adversarial/corrupt IPC input.
 2. **State Machine & Dead-Man Tests (`mio-core`):** Simulated mock backend verifying that abrupt client disconnects, `SeatYield`, and `PolicyBlocked` transitions **always** synthesize matching `Up` events for every held key, modifier, button, and touch contact.
-3. **Latency Benchmarks (`mio-cli`):** Measure p50 / p99 end-to-end IPC → OS API dispatch latency under 8 concurrent active seats (target: `< 1.0 ms` p99 over Named Pipe / Unix Socket; `< 150 µs` over Shm Ring).
+3. **End-to-End Integration & Concurrency Tests (`mio-daemon`):** Verify concurrent multi-seat sessions, lease contention, UIA inspection, capture, and SPSC `ShmRing` delivery without cross-talk.
 4. **Live OS Integration Tests:**
-   * **Windows:** Simultaneous typing into 2 background Notepad/WinUI + 2 Chromium (CDP) windows while moving the physical mouse; verify `WDA_EXCLUDEFROMCAPTURE` hides overlays from WGC capture; verify Raw Input movement triggers `SeatYield` within `< 10 ms`.
+   * **Windows:** Simultaneous typing into 2 background Win32/WinUI + 2 Chromium (CDP) windows while moving the physical mouse; verify `WDA_EXCLUDEFROMCAPTURE` hides overlays from capture; verify Raw Input movement triggers `SeatYield` within `< 10 ms`.
    * **Linux:** Spawn 2 transient seats on Sway/Hyprland (or headless `wlroots`) and verify concurrent independent cursor movement and typing across 2 test surfaces.

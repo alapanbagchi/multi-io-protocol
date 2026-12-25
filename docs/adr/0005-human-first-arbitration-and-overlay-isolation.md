@@ -1,60 +1,107 @@
-# ADR-0005: Human-First Arbitration & Capture-Excluded Overlays
+# ADR-0005: Non-Disruptive Seat Arbitration, Swarm Leases & Capture-Excluded Overlays
 
-* **Status:** Accepted
+* **Status:** Accepted — Implemented (Windows v0.1); Linux and macOS Backends Deferred (Future Scope)
 * **Date:** 2026-12-11
+* **Updated:** 2026-12-25
+* **Scope:** Windows Raw Input watcher, swarm leases, region locks, and DirectComposition overlay (implemented and tested); Linux and macOS equivalents are future scope.
 
 ## Context
 
-When autonomous desktop agents share a live screen with a human (as in OpenAI Skydive and Cua) [[12]](#references)[[13]](#references), three failure modes arise unless handled directly at the daemon layer:
-1. **Input Contention & Hook-Induced Lag:** Using synchronous global low-level Windows hooks (`WH_MOUSE_LL` / `WH_KEYBOARD_LL` via `SetWindowsHookExW`) puts the daemon in the OS's critical physical input path. Microsoft documents that low-level hook procedures must return within `LowLevelHooksTimeout` (capped at 1000 ms on Windows 10 1709+), or Windows silently removes the hook without notifying the application [[3]](#references)[[4]](#references).
-2. **Stuck Keys & Orphaned State:** If an agent crashes, disconnects, or yields mid-drag or while holding a modifier key, leaving virtual buttons or keys depressed breaks both the human's desktop and sibling agents.
-3. **Vision Self-Observation Loops:** Multimodal vision agents continuously capture desktop frames. Rendering visible colored agent cursors and bounding-box highlights directly into captured frames causes vision models to misinterpret overlay graphics as UI controls.
+Parallel AI agents running on a live desktop must move fast without breaking the human's workflow. Three technical risks arise unless the daemon solves them directly:
+
+1. **Hook-Induced Input Lag:** Global low-level Windows hooks (`WH_MOUSE_LL` / `WH_KEYBOARD_LL` via `SetWindowsHookExW`) sit synchronously on the physical input path [[3]](#references)[[4]](#references). Microsoft documents a severe failure mode when a hook slows down [[3]](#references):
+
+> "If the hook procedure times out, the system passes the message to the next hook. However, on Windows 7 and later, the hook is silently removed without being called. There is no way for the application to know whether the hook is removed." — Microsoft Learn (`LowLevelMouseProc`) [[3]](#references)
+
+2. **Multi-Agent Collisions and Stuck State:** Concurrent agents need conflict-free window ownership and sub-window coordination. If an agent crashes mid-drag or while holding `Ctrl`, stuck buttons or modifiers break both other agents and the user.
+3. **Vision Feedback Loops:** Agents take screenshots continuously. If rendered agent cursors appear inside screenshots, vision models mistake overlay arrows and badges for clickable UI controls.
 
 ## Decision
 
-### 1. Passive, Non-Blocking Human-First Preemption
-`mio-daemon` runs a dedicated **Human Input Watcher** thread using strictly passive, non-intercepting OS observation APIs:
-* **Windows:** Raw Input (`RegisterRawInputDevices` with `RIDEV_INPUTSINK` on a dedicated message-only `HWND`) [[1]](#references)[[2]](#references). Because `WM_INPUT` is delivered asynchronously rather than synchronously blocking the OS input queue, human mouse/keyboard latency is unaffected and Windows cannot silently strip the listener via `LowLevelHooksTimeout` [[3]](#references).
-* **Linux:** Passive physical seat (`seat0`) activity monitoring via compositor/`libinput` event streams [[8]](#references).
-* **macOS:** Listen-only event tap via `CGEvent.tapCreate` with `kCGEventTapOptionListenOnly` [[10]](#references).
+### 1. Passive, Zero-Lag Human Activity Observation
 
-When physical human activity is detected on `SharedDesktop`, the watcher updates an atomic timestamp and triggers immediate `SeatYield` events for overlapping shared-desktop seats. `IsolatedVisual` / `IsolatedSession` workspaces are unaffected unless the global **Emergency Kill-Switch** (`Ctrl+Alt+Pause`) is triggered.
+Run a dedicated watcher thread using strictly passive, non-blocking OS APIs so human input never waits on `mio-daemon`:
+* **Windows (implemented):** Register Raw Input (`RegisterRawInputDevices`) with `RIDEV_INPUTSINK` on a hidden message-only window [[1]](#references)[[2]](#references):
 
-### 2. Mandatory Dead-Man Release Invariant
-`mio-core` tracks every seat's live pressed `keycodes`, modifier mask, mouse button mask, and active synthetic touch contact IDs. On any `SeatYield`, `PolicyBlocked`, `EmergencyStop`, heartbeat timeout, or socket disconnect, the daemon synchronously dispatches matching `Up`/`Cancel` release events before releasing window leases or destroying the seat.
+> "If set, this enables the caller to receive the input even when the caller is not in the foreground. Note that `hwndTarget` must be specified." — Microsoft Learn (`RAWINPUTDEVICE`) [[2]](#references)
 
-### 3. Per-Window Lease Arbitration
-Seats may acquire `Exclusive` or `SharedReadOnly` leases on a target window handle so two concurrent agents cannot interleave keystrokes into the same window control unless explicitly coordinated.
+* **Linux (future scope):** Observe physical seat activity passively through compositor or `libinput` streams [[8]](#references).
+* **macOS (future scope):** Use a listen-only event tap (`CGEventTapOptions.listenOnly`) [[10]](#references):
 
-### 4. GPU-Composited, Capture-Excluded Overlays
-Visual agent cursors, badges, and Skydive-style highlight annotations are rendered on a dedicated topmost click-through overlay layer decoupled from input dispatch:
-* **Windows:** Single borderless overlay window configured with `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` [[6]](#references), hardware-composited via **DirectComposition** [[7]](#references), and hidden from DWM screen capture via **`SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)`** (`0x00000011`, supported on Windows 10 Version 2004 and later) [[5]](#references).
-* **Linux (Wayland):** Compositor-native per-seat cursors plus optional **`wlr-layer-shell-unstable-v1`** overlay surfaces [[9]](#references) excluded from screencopy when supported by the compositor.
-* **macOS (Phase 2):** Floating borderless `NSWindow` with `ignoresMouseEvents = true` and `NSWindow.sharingType = .none` [[11]](#references). *Implementation caveat:* Apple notes that `NSWindow.sharingType` interaction with newer capture frameworks such as ScreenCaptureKit varies across macOS versions [[11]](#references); therefore, macOS capture exclusion must be integration-tested per OS release and paired with explicit ScreenCaptureKit window-exclusion filters (`SCContentFilter`) where available.
+> "Specifies that a new event tap is a passive listener." — Apple Developer Documentation (`CGEventTapOptions.listenOnly`) [[10]](#references)
+
+When the watcher detects physical human input on `SharedDesktop`, the broker emits `SeatYield` for overlapping seats and resumes them after `--idle-threshold-ms`.
+Pressing **`Ctrl+Alt+Pause`** triggers a global `EmergencyStop` across every seat until cleared via the tray menu, `mio-cli resume-stop`, or `mio_resume_emergency_stop`.
+
+### 2. Mandatory Dead-Man Release
+
+`mio-core` tracks every seat's pressed keys, modifier mask, mouse buttons, and active touch contacts.
+On any `SeatYield`, `PolicyBlocked`, `EmergencyStop`, heartbeat expiry, or pipe disconnect, the daemon immediately emits matching release events before tearing down the seat.
+
+### 3. Per-Window Leases and Swarm Coordination
+
+* **Window leases (`Exclusive`, `SharedReadOnly`, `ExclusivePreempt`):** Prevent agents from interleaving conflicting clicks or text inside the same window.
+* **Atomic lease transfer (`TransferLease`, opcode `0x020A`):** Hands an exclusive window lease from one agent seat to another with zero unleased gap.
+* **Sub-window region locks (`AcquireRegionLock`, opcode `0x020B`):** Lets multiple agents reserve non-overlapping rectangular panes inside one shared window safely.
+
+### 4. GPU-Composited, Capture-Excluded, Agent-Customizable Overlays
+
+Render agent cursors, badges, click pulses, highlights, and 250 ms fading **teleport ghost trails** on a dedicated click-through overlay.
+Keep this overlay thread separate from input dispatch:
+* **Windows (implemented in `mio-overlay`):** Use one borderless topmost click-through window (`WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) [[6]](#references) backed by Direct3D 11, Direct2D, and DirectComposition [[7]](#references):
+
+> "Microsoft DirectComposition is a Windows component that enables high-performance bitmap composition with transforms, effects, and animations." — Microsoft Learn (*DirectComposition*) [[7]](#references)
+
+  * Coalesce redraws through an atomic `WM_APP_REDRAW` latch and reuse one shared Direct2D brush per render loop.
+  * Support 4 built-in presets (`dart`, `classic-arrow`, `modern-arrow`, `dark-core`) plus live per-seat custom JSON polygon themes cached as GPU `ID2D1PathGeometry`.
+  * Hide agent overlays from screen capture by default with `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` (`0x00000011`, Windows 10 Version 2004+) [[5]](#references):
+
+> "The window is displayed only on a monitor. Everywhere else, the window does not appear at all. One use for this affinity is for windows that show video recording controls, so that the controls are not included in the capture." — Microsoft Learn (`SetWindowDisplayAffinity`) [[5]](#references)
+
+* **Linux (future scope):** Use compositor-native per-seat cursors and `wlr-layer-shell-unstable-v1` surfaces excluded from screencopy [[9]](#references).
+* **macOS (future scope):** Use a borderless click-through `NSWindow` and exclude the overlay explicitly through `ScreenCaptureKit` (`SCContentFilter(display:excludingWindows:)`) [[12]](#references):
+
+> "Creates a filter that captures the contents of a display, excluding the specified windows." — Apple Developer Documentation (`SCContentFilter`) [[12]](#references)
+
+  * Do **not** rely on `NSWindow.SharingType.none` for macOS capture exclusion; Apple documents it as obsolete [[11]](#references):
+
+> "A legacy constant that macOS no longer uses." — Apple Developer Documentation (`NSWindow.SharingType.none`) [[11]](#references)
 
 ## Alternatives Considered
 
-* **`WH_MOUSE_LL` / `WH_KEYBOARD_LL` for Human Detection:** Rejected because synchronous low-level hooks sit directly on the OS input path, degrade desktop responsiveness under load, risk silent unregistration under `LowLevelHooksTimeout` [[3]](#references)[[4]](#references), and draw heightened anti-cheat/EDR scrutiny.
-* **Always-Visible Overlays in Capture Frames:** Rejected because multi-agent cursor badges contaminate vision-model frames; agents that explicitly want *their own* cursor visible in their observation loop can composite it locally from MIO telemetry coordinates.
+* **Low-level Windows hooks (`WH_MOUSE_LL` / `WH_KEYBOARD_LL`):** Rejected. They sit in the synchronous input path, risk silent removal under `LowLevelHooksTimeout` [[3]](#references), and trigger anti-cheat scrutiny.
+* **Always-visible overlays in screen captures:** Rejected because agent cursor badges pollute vision-model screenshots. Agents can still opt in (`exclude_from_capture: false`) for human demos or recordings.
+* **`NSWindow.SharingType.none` on macOS:** Rejected after verifying Apple's documentation marks it unused on modern macOS [[11]](#references).
 
 ## Consequences
 
-* **Positive:** Zero added latency to physical human input; deterministic human takeover; zero stuck modifier/button state after agent crashes; clean desktop captures on Windows 10 2004+ via `WDA_EXCLUDEFROMCAPTURE` [[5]](#references).
-* **Negative:** `WDA_EXCLUDEFROMCAPTURE` establishes Windows 10 Version 2004 (build 19041) as the minimum Windows target for capture-excluded overlays [[5]](#references), and applies at the window level rather than per-sprite.
-* **Mitigation:** Require Windows 10 2004+ for `CAP_CAPTURE_EXCLUDE` (falling back gracefully with `CAP_CAPTURE_EXCLUDE = 0` on older builds), and expose cursor state telemetry so vision pipelines can selectively composite only their own cursor locally.
+### Positive
+
+* Zero added latency to the human's physical mouse or keyboard.
+* Multiple agents can coordinate cleanly across windows (`TransferLease`) and inside panes (`AcquireRegionLock`) without stuck keys after crashes.
+* Vision models capture clean application frames on Windows 10 2004+ while humans still see crisp GPU agent cursors and teleport trails on screen [[5]](#references)[[7]](#references).
+
+### Negative
+
+* `WDA_EXCLUDEFROMCAPTURE` requires Windows 10 Version 2004 (build 19041) or newer and applies per overlay window rather than per cursor sprite [[5]](#references).
+* Future macOS capture exclusion requires `ScreenCaptureKit` filter integration rather than a single window property [[12]](#references).
+
+### Mitigations
+
+* Detect affinity errors gracefully on older Windows builds and clear `CAP_CAPTURE_EXCLUDE` so clients know the exact state.
+* Expose per-seat cursor telemetry over the protocol so vision pipelines can composite selected cursors locally when needed.
 
 ## References
 
-1. Microsoft Learn, *`RegisterRawInputDevices` function* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices
+1. Microsoft Learn, *`RegisterRawInputDevices` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices
 2. Microsoft Learn, *`RAWINPUTDEVICE` structure (`RIDEV_INPUTSINK`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice
 3. Microsoft Learn, *`LowLevelMouseProc` callback function (`LowLevelHooksTimeout`)* — https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc
-4. Microsoft Learn, *`SetWindowsHookExW` function* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw
+4. Microsoft Learn, *`SetWindowsHookExW` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw
 5. Microsoft Learn, *`SetWindowDisplayAffinity` function (`WDA_EXCLUDEFROMCAPTURE`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity
 6. Microsoft Learn, *"Extended Window Styles"* — https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles
 7. Microsoft Learn, *"DirectComposition"* — https://learn.microsoft.com/en-us/windows/win32/directcomp/directcomposition-portal
-8. Freedesktop.org, *`libinput`* — https://www.freedesktop.org/wiki/Software/libinput/
-9. Wayland Explorer, *`wlr-layer-shell-unstable-v1` protocol* — https://wayland.app/protocols/wlr-layer-shell-unstable-v1
-10. Apple Developer Documentation, *`CGEvent.tapCreate`* — https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsOfInterest:callback:userInfo:)
-11. Apple Developer Documentation, *`NSWindow.sharingType`* — https://developer.apple.com/documentation/appkit/nswindow/sharingtype
-12. OpenAI Help Center, *"Using Skydive on Mac and Windows"* — https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows
-13. `trycua/cua` — Open-source cross-platform Computer-Use infrastructure — https://github.com/trycua/cua
+8. Freedesktop.org, *`libinput`* (future Linux scope) — https://www.freedesktop.org/wiki/Software/libinput/
+9. Wayland Explorer, *`wlr-layer-shell-unstable-v1` protocol* (future Linux scope) — https://wayland.app/protocols/wlr-layer-shell-unstable-v1
+10. Apple Developer Documentation, *`CGEventTapOptions.listenOnly`* (future macOS scope) — https://developer.apple.com/documentation/coregraphics/cgeventtapoptions/listenonly
+11. Apple Developer Documentation, *`NSWindow.SharingType.none`* (future macOS scope) — https://developer.apple.com/documentation/appkit/nswindow/sharingtype/none
+12. Apple Developer Documentation, *`SCContentFilter.init(display:excludingWindows:)`* (future macOS scope) — https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init(display:excludingwindows:)

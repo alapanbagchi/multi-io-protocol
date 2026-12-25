@@ -1,13 +1,24 @@
 # Architecture Decision Records (ADRs)
 
-This directory captures the foundational architectural decisions for **MIO (Multi-IO Native Protocol)**, including the technical context, alternatives rejected, and concrete consequences for implementation.
+> **Start here:** Read [`Readme-First.md`](Readme-First.md) first. It explains the ASD-STE100 writing format, how to read status and scope tags, and how to use the primary-source references to understand every design boundary in MIO.
 
-> **Evidence Standard:** Every technical claim, OS limitation, security statistic, and API behavior cited in these ADRs must be backed by a verified primary source (official OS documentation, protocol specifications, empirical security reports, or upstream repositories). No unbacked claims.
+This directory stores the architectural decisions for **MIO**.
+MIO is an agent-first multi-IO protocol and virtual seat runtime.
+It runs parallel desktop agents without disrupting a human's workflow.
 
-| ID | Title | Status |
-| :--- | :--- | :--- |
-| [ADR-0001](0001-rust-core-with-c-abi.md) | Rust Native Core with Exported C ABI | Accepted |
-| [ADR-0002](0002-anti-cheat-safe-zero-invasion-boundary.md) | Anti-Cheat-Safe Zero-Invasion Boundary | Accepted |
-| [ADR-0003](0003-dual-workspace-model-shared-and-isolated.md) | Unified Dual-Workspace Model (Shared & Isolated) | Accepted |
-| [ADR-0004](0004-tiered-delivery-backends-per-os.md) | Tiered Per-OS Input Delivery Backends | Accepted |
-| [ADR-0005](0005-human-first-arbitration-and-overlay-isolation.md) | Human-First Arbitration & Capture-Excluded Overlays | Accepted |
+## Evidence and Style Standard
+
+* **Primary sources only:** Every OS limit, API rule, and security statistic cites an official primary source with verbatim quotes.
+* **Honest platform scope:** Every ADR states clearly what runs and passes tests on Windows 10/11 today. It marks Linux, macOS, and Windows isolated workspaces as future scope.
+* **ASD-STE100:** All ADR prose follows Simplified Technical English rules (short active sentences, consistent terms, no contractions).
+
+## ADR Index
+
+| ID | Title | Status | Tested Platform |
+| :--- | :--- | :--- | :--- |
+| [Readme-First](Readme-First.md) | How to Read the MIO ADRs and Use References | Guide | All |
+| [ADR-0001](0001-rust-core-with-c-abi.md) | Rust Native Core with Exported C ABI | Accepted — Implemented | Windows 10/11 |
+| [ADR-0002](0002-anti-cheat-safe-zero-invasion-boundary.md) | Anti-Cheat-Safe Zero-Invasion Boundary | Accepted — Implemented | Windows 10/11 |
+| [ADR-0003](0003-dual-workspace-model-shared-and-isolated.md) | Unified Dual-Workspace Model (Shared & Isolated) | Accepted — `SharedDesktop` Implemented; Isolated Deferred | Windows 10/11 (`SharedDesktop`) |
+| [ADR-0004](0004-tiered-delivery-backends-per-os.md) | Tiered Per-OS Input Delivery Backends | Accepted — Windows Tiers 2–5 Implemented; Linux/macOS Deferred | Windows 10/11 |
+| [ADR-0005](0005-human-first-arbitration-and-overlay-isolation.md) | Non-Disruptive Seat Arbitration, Swarm Leases & Capture-Excluded Overlays | Accepted — Implemented (Windows); Linux/macOS Deferred | Windows 10/11 |

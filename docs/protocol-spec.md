@@ -2,7 +2,7 @@
 
 This document defines the **Multi-IO (MIO) Wire Protocol**—a binary, capability-negotiated, local IPC protocol connecting AI agents and orchestrators to the native `mio-daemon`.
 
-The protocol draws architectural inspiration from **Freedesktop `libei`** (seats, regions, atomic frames, capability negotiation), **Wayland `ext-transient-seat-v1`** (ephemeral per-agent seats), **Chrome DevTools Protocol** (target-scoped bindings), and **OpenAI Skydive** (human-first preemption and overlay feedback).
+The protocol draws architectural inspiration from **Freedesktop `libei`** (seats, regions, atomic frames, capability negotiation), **Wayland `ext-transient-seat-v1`** (ephemeral per-agent seats), **Chrome DevTools Protocol** (target-scoped bindings), and human-first cooperative desktop arbitration with non-interactive visual overlay feedback.
 
 ---
 
@@ -27,10 +27,10 @@ Every control-plane message uses the binary envelope defined in Section 3.
 
 ### 2.2 Fast Data Plane (Optional, Negotiated)
 For high-frequency pointer streaming (e.g., 120–500 Hz continuous trajectories from vision-action models), a client may request a **per-seat Shared-Memory SPSC Ring Buffer** (`OpenShmRing` / `ShmRingReady`):
-* Backed by `CreateFileMapping` (Windows; pagefile-backed section named `Local\mio-shm-<pid>-<seat_id>` with wake event `<name>-evt`) or `memfd_create` / `shm_open` passed via `SCM_RIGHTS` FD passing (Linux/macOS).
+* Backed by `CreateFileMapping` (Windows; pagefile-backed section named `Local\mio-shm-<pid>-<seat_id>-<gen>` with wake event `<name>-evt`) or `memfd_create` / `shm_open` passed via `SCM_RIGHTS` FD passing (Linux/macOS).
 * **Ring layout:** a 64-byte, 64-byte-aligned `ShmRingHeader` followed immediately by `capacity` 64-byte, cache-line-aligned `ShmInputRecord` slots (`total_bytes = 64 + capacity * 64`). `capacity` is a power of two; the default is `256` and the maximum is `4096`.
 * **`ShmRingHeader` (64 bytes, `#[repr(C, align(64))]`):** `magic: u32` (`0x4D494F53`, `"MIOS"`), `version: u32` (`1`), `capacity: u32`, `seat_id: u32`, `write_idx: u32` (producer cursor), `read_idx: u32` (consumer cursor), `dropped: u32`, `flags: u32`, `reserved: [u8; 32]`.
-* **`ShmInputRecord` (64 bytes, `#[repr(C, align(64))]`):** `op_tag: u16` (matches `InputOp` tags: `1=PointerMoveAbs`, `2=PointerMoveRel`, `3=PointerButton`, `4=PointerScroll`, `6=KeyEvent`), `flags: u16`, `seat_id: u32`, `frame_seq: u32`, `region_id: u32`, `x: f32`, `y: f32`, `dx: f32`, `dy: f32`, `timestamp_ns: u64`, `sequence: u64`, `reserved: [u8; 16]` (must be zeroed by producers).
+* **`ShmInputRecord` (64 bytes, `#[repr(C, align(64))]`):** `op_tag: u16` (matches `InputOp` tags: `1=PointerMoveAbs`, `2=PointerMoveRel`, `3=PointerButton`, `4=PointerScroll`, `6=KeyEvent`), `flags: u16`, `seat_id: u32`, `frame_seq: u32`, `region_id: u32`, `x: f32`, `y: f32`, `dx: f32`, `dy: f32`, `timestamp_ns: u64`, `sequence: u64`, `reserved: [u8; 16]` (must be zeroed by producers). For `SHM_OP_KEY_EVENT`, `flags` packs `low byte = KeyState` (`0=Up, 1=Down, 2=Repeat`) and `high byte = 8-bit HID modifier mask` (`(flags >> 8) & 0xff`), with the HID usage stored in `region_id`. For `SHM_OP_POINTER_BUTTON`, `low byte = MouseButton` and bit `0x0100 = pressed`. For `SHM_OP_POINTER_SCROLL`, `low byte = ScrollUnit`.
 * Lock-free Single-Producer (agent) / Single-Consumer (daemon) access via atomic `write_idx` / `read_idx` cursors with acquire/release ordering, signaled via an `Event` handle (Windows) or `eventfd` (Linux) when the consumer sleeps.
 * Control operations (workspace creation, target binding, lease acquisition, policy errors) always remain on the Control Plane.
 
@@ -189,8 +189,8 @@ To prevent two AI agents from corrupting each other's UI state inside the same w
 | `0x0106` | `WorkspaceTopologyChanged` | D→C | `workspace_id: u32`, updated `Vec<Region>` (hot-plugged monitor or DPI change) |
 | `0x0110` | `ListWindows` | C→D | `workspace_id: u32` |
 | `0x0111` | `WindowList` | D→C | `Vec<WindowInfo>` (`window_id: u64`, `pid: u32`, `title`, `app_id`, `bounds`, `resolved_tier`, `policy_flags`) |
-| `0x0112` | `InspectWindow` | C→D | `workspace_id: u32`, `window_id: u64`, `max_depth: u8` (`0` = default 4, clamped to max 8), `max_elements: u16` (`0` = default 64, clamped to max 256) |
-| `0x0113` | `ElementTree` | D→C | `window_id: u64`, `Vec<UiElementInfo>` (`automation_id`, `name`, `control_type`, `bounds`, `patterns`, `depth`); max 256 elements |
+| `0x0112` | `InspectWindow` | C→D | `workspace_id: u32`, `window_id: u64`, `max_depth: u8` (`0` = default 4, clamped to max 24), `max_elements: u16` (`0` = default 64, clamped to max 512) |
+| `0x0113` | `ElementTree` | D→C | `window_id: u64`, `Vec<UiElementInfo>` (`automation_id`, `name`, `control_type`, `bounds`, `patterns`, `depth`); max 512 elements |
 | `0x0114` | `CaptureTarget` | C→D | `workspace_id: u32`, `window_id: u64` (`0` = target a region), `region_id: u32` (`0` = primary region), `max_width: u32` (`0` = default 1280); policy-gated by `PolicyGuard` |
 | `0x0115` | `CaptureFrame` | D→C | `width: u32`, `height: u32`, `mime_type: String` (`image/png`), `data: Bytes` (encoded PNG, max 950,000 bytes) |
 
@@ -211,7 +211,7 @@ OverlayConfig {
 }
 ```
 
-`theme_json` accepts a built-in preset name (`figma-dart`, `classic-os`, `fluent-win11`, `dark-core`), an inline JSON `CursorTheme` object, or an empty string to inherit the daemon default. Values over `8192` bytes are rejected with `ERR_INVALID_PAYLOAD`; an unparseable non-empty theme falls back to the daemon default with a warning.
+`theme_json` accepts a built-in preset name (`dart`, `classic-arrow`, `modern-arrow`, `dark-core`), an inline JSON `CursorTheme` object, or an empty string to inherit the daemon default. Values over `8192` bytes are rejected with `ERR_INVALID_PAYLOAD`; an unparseable non-empty theme falls back to the daemon default with a warning.
 
 | Opcode | Name | Dir | Payload Summary |
 | :--- | :--- | :--- | :--- |
@@ -222,7 +222,10 @@ OverlayConfig {
 | `0x0205` | `TargetBound` | D→C | `seat_id: u32`, `resolved_tier: u8`, `granted_caps: u64`, `lease_id: u32` |
 | `0x0206` | `ConfigureOverlay` | C→D | `seat_id: u32`, `overlay: OverlayConfig` (`visible`, `exclude_from_capture`, `rgba_color`, `cursor_style`, `badge_text`, `theme_json`) |
 | `0x0207` | `OpenShmRing` | C→D | `seat_id: u32`, `capacity_entries: u32` (`0` = default 256, clamped to max 4096, rounded up to power of two) |
-| `0x0208` | `ShmRingReady` | D→C | `seat_id: u32`, `shm_descriptor: String` (`Local\mio-shm-<pid>-<seat_id>` on Windows), `ring_bytes: u32`, `signal_handle: u64` |
+| `0x0208` | `ShmRingReady` | D→C | `seat_id: u32`, `shm_descriptor: String` (`Local\mio-shm-<pid>-<seat_id>-<gen>` on Windows), `ring_bytes: u32`, `signal_handle: u64` |
+| `0x020A` | `TransferLease` | C→D | `from_seat_id: u32`, `to_seat_id: u32`, `window_id: u64` (atomically transfers an exclusive window lease without an unleased gap; replies with `TargetBound`) |
+| `0x020B` | `AcquireRegionLock` | C→D | `seat_id: u32`, `window_id: u64`, `rect: Rect` (reserves a non-overlapping sub-window rectangle; zero `width`/`height` releases the seat's lock) |
+| `0x020C` | `RegionLockAck` | D→C | `seat_id: u32`, `window_id: u64`, `lock_id: u32` (`0` when released) |
 
 ### 6.4 Atomic Input Frames (`0x0300–0x03FF`)
 Input mutations are batched inside a single `InputFrame` payload (or streamed as `FrameBegin` … `FrameCommit`) so the backend applies them atomically:
@@ -245,7 +248,7 @@ InputFrame {
 | `0x06` | `KeyEvent` | `usage: u32` (USB HID Usage Page `0x07` keycode), `state: u8` (`0=Up, 1=Down, 2=Repeat`), `modifiers: u16` | Physical keycode for shortcuts (`Ctrl+C`, `Alt+Tab`, arrows). OS backend maps USB HID usage → Win32 VK/scancode, Linux `evdev`/XKB, or macOS CGKeyCode. |
 | `0x07` | `TextCommit` | `text: String` (UTF-8, max 4096 bytes), `mode: u8` (`0=Append/Type, 1=ReplaceValue`) | Layout-independent text input. Enables true simultaneous typing via UIA `ValuePattern`, `WM_CHAR`, Wayland virtual keyboard/text-input, AX, or CDP. |
 | `0x08` | `SemanticAction` | `action: u8` (`Invoke=1`, `Focus=2`, `ScrollIntoView=3`, `Toggle=4`, `Select=5`), `element_locator: Bytes` | Direct accessibility / CDP element execution without coordinate guessing. |
-| `0x09` | `OverlayAnnotate` | `kind: u8` (`Clear=0`, `HighlightRect=1`, `PulseClick=2`, `Label=3`), `x: f32`, `y: f32`, `w: f32`, `h: f32`, `ttl_ms: u32`, `text: String` | Skydive-style non-interactive visual overlay cues for human supervision. |
+| `0x09` | `OverlayAnnotate` | `kind: u8` (`Clear=0`, `HighlightRect=1`, `PulseClick=2`, `Label=3`), `x: f32`, `y: f32`, `w: f32`, `h: f32`, `ttl_ms: u32`, `text: String` | Non-interactive visual overlay cues for human supervision. |
 
 | Opcode | Name | Dir | Payload Summary |
 | :--- | :--- | :--- | :--- |

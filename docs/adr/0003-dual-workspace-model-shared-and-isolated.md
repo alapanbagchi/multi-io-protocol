@@ -1,56 +1,79 @@
 # ADR-0003: Unified Dual-Workspace Model (Shared & Isolated)
 
-* **Status:** Accepted
+* **Status:** Accepted — `SharedDesktop` Implemented (Windows v0.1); `IsolatedVisual` and `IsolatedSession` Deferred (Future Scope)
 * **Date:** 2026-12-11
+* **Updated:** 2026-12-25
+* **Scope:** Wire contract in `mio-proto` and `mio-core` (implemented); Windows `SharedDesktop` (implemented and tested); isolated workspaces and non-Windows backends (future scope).
 
 ## Context
 
-Computer-use agents require two distinct operating modes:
-1. **Shared Visible Desktop:** Real-time human-in-the-loop collaboration where an agent operates alongside the user on live apps with a dedicated cursor/overlay and yields immediately when the human intervenes (as seen in OpenAI Skydive and Cua) [[1]](#references)[[2]](#references).
-2. **Isolated Parallel Workspaces:** Horizontal concurrency where multiple agents execute tasks simultaneously without cluttering the user's physical display or contending over a single foreground window focus.
+Multiprocessing AI agents need two execution modes under one consistent API:
+1. **Shared Desktop:** Multiple agents operate on live user windows in parallel without stealing foreground focus or disrupting the human's workflow.
+2. **Isolated Workspaces:** Agents run in off-screen displays or separate OS sessions when tasks need horizontal scale or exclusive foreground focus.
 
-Furthermore, a widespread Windows misconception must be explicitly avoided in the architecture: while Win32 allows creating additional logical desktop objects via `CreateDesktopW` within a window station [[3]](#references)[[4]](#references), Windows delivers global hardware/synthesized input (`SendInput`) only to the **active** interactive desktop (requiring `SwitchDesktop` to become active) [[5]](#references)[[6]](#references). Therefore, hidden Win32 desktops cannot serve as a silent, concurrent `SendInput` target on Windows.
+On Windows, engineers often assume that Win32 `CreateDesktopW` lets an application send silent `SendInput` events to a hidden desktop [[1]](#references)[[2]](#references).
+Microsoft's Win32 documentation proves that this assumption is false [[1]](#references)[[3]](#references):
+
+> "This active desktop, also known as the input desktop, is the one that is currently visible to the user and that receives user input. Applications can use the `OpenInputDesktop` function to get a handle to the input desktop. Applications that have the required access can use the `SwitchDesktop` function to specify a different input desktop." — Microsoft Learn (*Desktops*) [[1]](#references)
+
+> "Makes the specified desktop visible and activates it. This enables the desktop to receive input from the user." — Microsoft Learn (`SwitchDesktop`) [[3]](#references)
+
+Because `SendInput` targets only the active input desktop, hidden Win32 desktops cannot run silent parallel `SendInput` streams without visibly switching the user's screen [[1]](#references)[[3]](#references)[[4]](#references).
 
 ## Decision
 
-Model both shared and isolated execution under a single first-class **`Workspace`** object in the MIO wire protocol, exposing identical `Region`, `Seat`, `InputFrame`, and `DeliveryTier` semantics across three workspace kinds:
+Model shared and isolated environments as one **`Workspace`** type (`WorkspaceKind`) in `mio-proto`.
+Agent clients then use identical `Region`, `Seat`, `InputFrame`, and `DeliveryTier` messages across all modes:
 
-1. **`WorkspaceKind::SharedDesktop` (`workspace_id = 1`):**
-   * Always present; maps to the user's live physical monitor layout (`Region`s) with human-first preemption and optional capture-excluded cursor overlays.
-2. **`WorkspaceKind::IsolatedVisual` (Off-Screen Virtual Display, Same Session):**
-   * **Windows:** Pairs with a WHQL-signed **Indirect Display Driver (`IddCx`)** virtual monitor [[7]](#references) for visual decluttering, combined with zero-focus-theft background input tiers (UIA / CDP / Synthetic Pointer).
-   * **macOS:** Deferred from the default public-API profile. While third-party macOS tools commonly use `CGVirtualDisplay`, it is an **undocumented private CoreGraphics API** outside the public SDK; under [ADR-0002](0002-anti-cheat-safe-zero-invasion-boundary.md), public virtual display support on macOS requires an Apple-sanctioned **DriverKit** extension [[15]](#references) or falls back to `IsolatedSession`.
-3. **`WorkspaceKind::IsolatedSession` (True Independent Focus & Display Context):**
-   * **Windows:** Integrates with Microsoft's native **Windows 11 Agent Workspace / Experimental Agentic Features** platform (isolated agent account & execution boundary) [[8]](#references)[[9]](#references) or an isolated Windows session/container hosting a bridged child `mio-daemon` worker—giving each workspace its own active interactive desktop.
-   * **Linux:** Provisions lightweight **headless Wayland compositor instances** (using `wlroots` headless backend / virtual outputs) [[10]](#references) with zero-copy capture via `wlr-screencopy-unstable-v1` [[11]](#references) or PipeWire [[12]](#references). Each isolated workspace has independent focus and cursors at a fraction of VM overhead.
-   * **macOS (Phase 2):** Uses Apple's public **`Virtualization.framework`** [[13]](#references) (paired with `ScreenCaptureKit` for host/window capture where applicable [[14]](#references)) to provide full independent focus and display isolation via documented Apple APIs.
+1. **`WorkspaceKind::SharedDesktop` (`workspace_id = 1`) — Implemented on Windows v0.1:**
+   * Always exists and exposes the live monitor layout as `Region` records.
+   * Uses Per-Monitor-V2 DPI awareness (`DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`) and refreshes monitor bounds on `WM_DISPLAYCHANGE`, emitting `WorkspaceTopologyChanged`.
+   * Runs background agent input through non-disruptive tiers (CDP, UIA, targeted Win32 messages, synthetic pointers) with passive human-activity yield.
+2. **`WorkspaceKind::IsolatedVisual` (Off-Screen Virtual Display, Same Session) — Future Scope:**
+   * **Windows:** Pair an external WHQL-signed Indirect Display Driver (`IddCx`) UMDF driver [[5]](#references) with focus-free input tiers. This creates off-screen virtual monitors in user mode without kernel instability.
+   * **macOS:** Do not use undocumented private CoreGraphics APIs (`CGVirtualDisplay`). Require a public `DriverKit` display extension [[13]](#references) or route to `IsolatedSession`.
+3. **`WorkspaceKind::IsolatedSession` (Independent Focus & Display Session) — Future Scope:**
+   * **Windows:** Integrate with Windows 11 Agent Workspace [[6]](#references)[[7]](#references) or an isolated Windows session running a child `mio-daemon` worker. Each session then owns an independent active input desktop.
+   * **Linux:** Spawn lightweight headless Wayland compositors with `wlroots` [[8]](#references) and capture frames through `wlr-screencopy-unstable-v1` [[9]](#references) or PipeWire [[10]](#references).
+   * **macOS:** Use Apple's public `Virtualization` framework [[11]](#references) and `ScreenCaptureKit` [[12]](#references).
+4. **Truthful v0.1 Behavior:** Windows v0.1 returns `ErrorCode::Unsupported` for isolated workspace creation until those drivers and OS integrations land. It never emulates isolation with broken hidden desktops.
 
 ## Alternatives Considered
 
-* **Shared Desktop Only:** Prevents true simultaneous hardware-level focus across arbitrary non-UIA/non-CDP Windows applications.
-* **Full VM-Only Isolation:** Breaks real-time collaborative workflows where an agent works directly inside the human's active desktop and authenticated apps [[1]](#references)[[2]](#references).
-* **Win32 `CreateDesktopW` Hidden Desktops for `SendInput`:** Rejected because `SendInput` targets the active input desktop and cannot drive inactive hidden desktops without calling `SwitchDesktop` (which visibly switches the user's screen) [[4]](#references)[[5]](#references)[[6]](#references).
+* **Shared Desktop Only:** Blocks future scaling for legacy fullscreen or focus-locked apps that refuse background delivery.
+* **VM-Only Isolation:** Adds heavy RAM, boot, and pixel-streaming overhead, and blocks agents from working directly inside the user's authenticated live apps.
+* **Hidden Win32 Desktops (`CreateDesktopW`):** Rejected because `SendInput` reaches only the active visible input desktop [[1]](#references)[[3]](#references)[[4]](#references).
 
 ## Consequences
 
-* **Positive:** Agent runtimes implement one MIO protocol client and scale transparently from 1 collaborative shared-desktop cursor to N parallel isolated workspaces.
-* **Negative:** `mio-daemon` must implement workspace lifecycle orchestration and host↔session IPC bridging for `IsolatedSession` backends; macOS `IsolatedVisual` is gated on public DriverKit rather than private CoreGraphics APIs.
-* **Mitigation:** Ship `SharedDesktop` first (Windows + Linux), followed by Linux headless Wayland `IsolatedSession` (minimal footprint), then Windows `IddCx` / Agent Workspace integration.
+### Positive
+
+* Agent clients write one wire and MCP integration that works on `SharedDesktop` today and scales to isolated workspaces later without protocol breakage.
+* Per-Monitor-V2 DPI and `WM_DISPLAYCHANGE` keep `Region` coordinates exact across scaled multi-monitor setups on Windows.
+* `IddCx` keeps future Windows virtual displays in user mode (UMDF), preserving system stability [[5]](#references).
+
+### Negative
+
+* Windows v0.1 supports only `SharedDesktop` (`workspace_id = 1`); isolated workspace creation returns `Unsupported`.
+* External WHQL signing is required to ship an `IddCx` virtual monitor driver on Windows.
+
+### Mitigations
+
+* Keep workspace management behind the OS-agnostic `PlatformBackend` trait in `mio-core` so future Windows, Linux, and macOS workspace providers plug in cleanly.
+* Document `SharedDesktop` vs future isolated scope explicitly in [`README.md`](../../README.md).
 
 ## References
 
-1. OpenAI Help Center, *"Using Skydive on Mac and Windows"* — https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows
-2. `trycua/cua` — Open-source cross-platform Computer-Use infrastructure — https://github.com/trycua/cua
-3. Microsoft Learn, *"Desktops (Window Stations and Desktops)"* — https://learn.microsoft.com/en-us/windows/win32/winstation/desktops
-4. Microsoft Learn, *`CreateDesktopW` function* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw
-5. Microsoft Learn, *`SwitchDesktop` function* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-switchdesktop
-6. Microsoft Learn, *`SendInput` function* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
-7. Microsoft Learn, *"Indirect Display Driver Model Overview (`IddCx`)"* — https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview
-8. Microsoft Support, *"Experimental agentic features (Windows 11 Agent Workspace)"* — https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features
-9. Microsoft Developer, *"Agentic Windows Platform"* — https://developer.microsoft.com/en-us/windows/agentic
-10. Freedesktop / `wlroots` — Modular Wayland compositor library (headless & virtual output backends) — https://gitlab.freedesktop.org/wlroots/wlroots
-11. Wayland Explorer, *`wlr-screencopy-unstable-v1` protocol* — https://wayland.app/protocols/wlr-screencopy-unstable-v1
-12. PipeWire — Linux multimedia and screen-capture graph — https://pipewire.org/
-13. Apple Developer Documentation, *`Virtualization` Framework* — https://developer.apple.com/documentation/virtualization
-14. Apple Developer Documentation, *`ScreenCaptureKit` Framework* — https://developer.apple.com/documentation/screencapturekit
-15. Apple Developer Documentation, *`DriverKit` Framework* — https://developer.apple.com/documentation/driverkit
+1. Microsoft Learn, *"Desktops (Window Stations and Desktops)"* — https://learn.microsoft.com/en-us/windows/win32/winstation/desktops
+2. Microsoft Learn, *`CreateDesktopW` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw
+3. Microsoft Learn, *`SwitchDesktop` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-switchdesktop
+4. Microsoft Learn, *`SendInput` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
+5. Microsoft Learn, *"Indirect Display Driver Model Overview (`IddCx`)"* — https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview
+6. Microsoft Support, *"Experimental agentic features (Windows 11 Agent Workspace)"* — https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features
+7. Microsoft Developer, *"Agentic Windows Platform"* — https://developer.microsoft.com/en-us/windows/agentic
+8. Freedesktop / `wlroots` — Modular Wayland compositor library (future Linux scope) — https://gitlab.freedesktop.org/wlroots/wlroots
+9. Wayland Explorer, *`wlr-screencopy-unstable-v1` protocol* (future Linux scope) — https://wayland.app/protocols/wlr-screencopy-unstable-v1
+10. PipeWire — Linux multimedia and screen-capture graph (future Linux scope) — https://pipewire.org/
+11. Apple Developer Documentation, *`Virtualization` Framework* (future macOS scope) — https://developer.apple.com/documentation/virtualization
+12. Apple Developer Documentation, *`ScreenCaptureKit` Framework* (future macOS scope) — https://developer.apple.com/documentation/screencapturekit
+13. Apple Developer Documentation, *`DriverKit` Framework* (future macOS scope) — https://developer.apple.com/documentation/driverkit

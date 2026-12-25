@@ -17,8 +17,8 @@ It runs parallel desktop agents without disrupting a human's workflow.
 | ID | Title | Status | Tested Platform |
 | :--- | :--- | :--- | :--- |
 | [Readme-First](Readme-First.md) | How to Read the MIO ADRs and Use References | Guide | All |
-| [ADR-0001](0001-rust-core-with-c-abi.md) | Rust Native Core with Exported C ABI | Accepted — Implemented | Windows 10/11 |
-| [ADR-0002](0002-anti-cheat-safe-zero-invasion-boundary.md) | Anti-Cheat-Safe Zero-Invasion Boundary | Accepted — Implemented | Windows 10/11 |
-| [ADR-0003](0003-dual-workspace-model-shared-and-isolated.md) | Unified Dual-Workspace Model (Shared & Isolated) | Accepted — `SharedDesktop` Implemented; Isolated Deferred | Windows 10/11 (`SharedDesktop`) |
-| [ADR-0004](0004-tiered-delivery-backends-per-os.md) | Tiered Per-OS Input Delivery Backends | Accepted — Windows Tiers 2–5 Implemented; Linux/macOS Deferred | Windows 10/11 |
-| [ADR-0005](0005-human-first-arbitration-and-overlay-isolation.md) | Non-Disruptive Seat Arbitration, Swarm Leases & Capture-Excluded Overlays | Accepted — Implemented (Windows); Linux/macOS Deferred | Windows 10/11 |
+| [ADR-0001](0001-rust-core-with-c-abi.md) | Rust Native Core with Exported C ABI | Accepted - Implemented | Windows 10/11 |
+| [ADR-0002](0002-anti-cheat-safe-zero-invasion-boundary.md) | Anti-Cheat-Safe Zero-Invasion Boundary | Accepted - Implemented | Windows 10/11 |
+| [ADR-0003](0003-dual-workspace-model-shared-and-isolated.md) | Unified Dual-Workspace Model (Shared & Isolated) | Accepted - `SharedDesktop` Implemented; Isolated Deferred | Windows 10/11 (`SharedDesktop`) |
+| [ADR-0004](0004-tiered-delivery-backends-per-os.md) | Tiered Per-OS Input Delivery Backends | Accepted - Windows Tiers 2–5 Implemented; Linux/macOS Deferred | Windows 10/11 |
+| [ADR-0005](0005-human-first-arbitration-and-overlay-isolation.md) | Non-Disruptive Seat Arbitration, Swarm Leases & Capture-Excluded Overlays | Accepted - Implemented (Windows); Linux/macOS Deferred | Windows 10/11 |

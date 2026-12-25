@@ -1,6 +1,6 @@
 # MIO Wire Protocol Specification (v0.1-draft)
 
-This document defines the **Multi-IO (MIO) Wire Protocol**—a binary, capability-negotiated, local IPC protocol connecting AI agents and orchestrators to the native `mio-daemon`.
+This document defines the **Multi-IO (MIO) Wire Protocol** - a binary, capability-negotiated, local IPC protocol connecting AI agents and orchestrators to the native `mio-daemon`.
 
 The protocol draws architectural inspiration from **Freedesktop `libei`** (seats, regions, atomic frames, capability negotiation), **Wayland `ext-transient-seat-v1`** (ephemeral per-agent seats), **Chrome DevTools Protocol** (target-scoped bindings), and human-first cooperative desktop arbitration with non-interactive visual overlay feedback.
 
@@ -11,7 +11,7 @@ The protocol draws architectural inspiration from **Freedesktop `libei`** (seats
 1. **Sub-millisecond dispatch:** Compact binary framing with zero text parsing on the hot path and an optional lock-free shared-memory ring buffer for continuous pointer trajectories.
 2. **Frame atomicity:** Related input changes (e.g., move + modifier down + button press) are committed atomically via `FrameCommit` with monotonic timestamps.
 3. **Semantic + Coordinate duality:** Supports both raw spatial pointer/keyboard events *and* structured semantic actions (`TextCommit`, `SemanticInvoke`, `SemanticSetValue`) so non-invasive OS backends (Windows UIA, macOS AX, CDP) can achieve true simultaneous execution without stealing focus.
-4. **Explicit truth about concurrency:** Backends negotiate and report exact delivery guarantees per seat and per target window—never silently degrading without informing the client.
+4. **Explicit truth about concurrency:** Backends negotiate and report exact delivery guarantees per seat and per target window - never silently degrading without informing the client.
 5. **Crash-safe invariants:** Every stateful resource (`Seat`, `Lease`, pressed keys/buttons, overlay cursors) is bound to the client connection lifetime and automatically unwound on disconnect or heartbeat timeout.
 
 ---
@@ -111,25 +111,25 @@ Region {
 A `Seat` is an independent virtual input identity inside a `Workspace`.
 * **Components:** Virtual Pointer + Virtual Keyboard + optional `TargetBinding` + optional `OverlayConfig`.
 * **Capabilities bitmask (`seat_caps: u64`):**
-  * `CAP_POINTER_ABS (1 << 0)` — Absolute pointer positioning
-  * `CAP_POINTER_REL (1 << 1)` — Relative pointer deltas
-  * `CAP_MULTI_TOUCH (1 << 2)` — Multi-contact touch/pen pointer IDs
-  * `CAP_KEYBOARD_RAW (1 << 3)` — Physical keycode press/release (shortcuts, modifiers)
-  * `CAP_TEXT_COMMIT (1 << 4)` — Direct UTF-8 text insertion (layout-independent)
-  * `CAP_SEMANTIC_UI (1 << 5)` — Accessibility / UIA / AX / CDP element actions
-  * `CAP_OVERLAY (1 << 6)` — Dedicated rendered cursor + label + annotations
-  * `CAP_CAPTURE_EXCLUDE (1 << 7)` — Overlay can be hidden from screen capture
-  * `CAP_TRUE_CONCURRENT_FOCUS (1 << 8)` — Can type/click simultaneously with another active seat without serializing focus
+  * `CAP_POINTER_ABS (1 << 0)` - Absolute pointer positioning
+  * `CAP_POINTER_REL (1 << 1)` - Relative pointer deltas
+  * `CAP_MULTI_TOUCH (1 << 2)` - Multi-contact touch/pen pointer IDs
+  * `CAP_KEYBOARD_RAW (1 << 3)` - Physical keycode press/release (shortcuts, modifiers)
+  * `CAP_TEXT_COMMIT (1 << 4)` - Direct UTF-8 text insertion (layout-independent)
+  * `CAP_SEMANTIC_UI (1 << 5)` - Accessibility / UIA / AX / CDP element actions
+  * `CAP_OVERLAY (1 << 6)` - Dedicated rendered cursor + label + annotations
+  * `CAP_CAPTURE_EXCLUDE (1 << 7)` - Overlay can be hidden from screen capture
+  * `CAP_TRUE_CONCURRENT_FOCUS (1 << 8)` - Can type/click simultaneously with another active seat without serializing focus
 
 ### 4.4 `TargetBinding` & `DeliveryTier`
 A `Seat` can operate either **workspace-wide** (coordinate targeting across the workspace) or **target-bound** (pinned to a specific OS window handle / surface / PID / CDP endpoint).
 
 When bound (or hovering over a window), the daemon resolves and reports the active **`DeliveryTier`**:
-1. `TIER_NATIVE_MULTI_SEAT (1)` — OS compositor natively provides independent pointer & keyboard focus (Linux Wayland `ext-transient-seat-v1` / `libei`, X11 MPX, or dedicated `IsolatedSession`).
-2. `TIER_SEMANTIC_DIRECT (2)` — Accessibility / UIA / AX or App Bridge (CDP) direct delivery; zero focus stealing, fully concurrent.
-3. `TIER_SYNTHETIC_POINTER (3)` — OS multi-pointer injection (`CreateSyntheticPointerDevice` `PT_TOUCH`/`PT_PEN`) + targeted window messages (`PostMessage` / `CGEventPostToPid`); no physical cursor hijacking.
-4. `TIER_COOPERATIVE_SERIALIZED (4)` — Micro-serialized foreground injection (`SendInput` / `CGEventPost`) gated by the Arbitrator with immediate human preemption. **Disabled by default** unless the seat opts in via `ALLOW_SERIALIZED_FALLBACK`.
-5. `TIER_BLOCKED_BY_POLICY (5)` — Target is protected (anti-cheat, elevated/UIPI, fullscreen-exclusive, password manager, or user denylist). All input is dropped and `PolicyBlocked` is emitted.
+1. `TIER_NATIVE_MULTI_SEAT (1)` - OS compositor natively provides independent pointer & keyboard focus (Linux Wayland `ext-transient-seat-v1` / `libei`, X11 MPX, or dedicated `IsolatedSession`).
+2. `TIER_SEMANTIC_DIRECT (2)` - Accessibility / UIA / AX or App Bridge (CDP) direct delivery; zero focus stealing, fully concurrent.
+3. `TIER_SYNTHETIC_POINTER (3)` - OS multi-pointer injection (`CreateSyntheticPointerDevice` `PT_TOUCH`/`PT_PEN`) + targeted window messages (`PostMessage` / `CGEventPostToPid`); no physical cursor hijacking.
+4. `TIER_COOPERATIVE_SERIALIZED (4)` - Micro-serialized foreground injection (`SendInput` / `CGEventPost`) gated by the Arbitrator with immediate human preemption. **Disabled by default** unless the seat opts in via `ALLOW_SERIALIZED_FALLBACK`.
+5. `TIER_BLOCKED_BY_POLICY (5)` - Target is protected (anti-cheat, elevated/UIPI, fullscreen-exclusive, password manager, or user denylist). All input is dropped and `PolicyBlocked` is emitted.
 
 ---
 
@@ -157,7 +157,7 @@ Every `Seat` tracks its exact active input state inside `mio-daemon`:
 * Active modifier bitmask (`Shift`, `Ctrl`, `Alt`, `Super`)
 * Active mouse buttons (`u32` bitmask) and active synthetic pointer contact IDs
 
-On **any** of the following transitions—`DestroySeat`, `SeatYield` (human preemption), `PolicyBlocked`, heartbeat expiration, or unexpected socket EOF—the daemon **must synchronously emit release events** for every held key, modifier, button, and touch contact before releasing leases or tearing down the seat.
+On **any** of the following transitions - `DestroySeat`, `SeatYield` (human preemption), `PolicyBlocked`, heartbeat expiration, or unexpected socket EOF - the daemon **must synchronously emit release events** for every held key, modifier, button, and touch contact before releasing leases or tearing down the seat.
 
 ### 5.3 Per-Window Leases
 To prevent two AI agents from corrupting each other's UI state inside the same window:

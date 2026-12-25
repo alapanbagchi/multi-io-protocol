@@ -1,6 +1,6 @@
 # ADR-0003: Unified Dual-Workspace Model (Shared & Isolated)
 
-* **Status:** Accepted — `SharedDesktop` Implemented (Windows v0.1); `IsolatedVisual` and `IsolatedSession` Deferred (Future Scope)
+* **Status:** Accepted - `SharedDesktop` Implemented (Windows v0.1); `IsolatedVisual` and `IsolatedSession` Deferred (Future Scope)
 * **Date:** 2026-12-11
 * **Updated:** 2026-12-25
 * **Scope:** Wire contract in `mio-proto` and `mio-core` (implemented); Windows `SharedDesktop` (implemented and tested); isolated workspaces and non-Windows backends (future scope).
@@ -14,9 +14,9 @@ Multiprocessing AI agents need two execution modes under one consistent API:
 On Windows, engineers often assume that Win32 `CreateDesktopW` lets an application send silent `SendInput` events to a hidden desktop [[1]](#references)[[2]](#references).
 Microsoft's Win32 documentation proves that this assumption is false [[1]](#references)[[3]](#references):
 
-> "This active desktop, also known as the input desktop, is the one that is currently visible to the user and that receives user input. Applications can use the `OpenInputDesktop` function to get a handle to the input desktop. Applications that have the required access can use the `SwitchDesktop` function to specify a different input desktop." — Microsoft Learn (*Desktops*) [[1]](#references)
+> "This active desktop, also known as the input desktop, is the one that is currently visible to the user and that receives user input. Applications can use the `OpenInputDesktop` function to get a handle to the input desktop. Applications that have the required access can use the `SwitchDesktop` function to specify a different input desktop." - Microsoft Learn (*Desktops*) [[1]](#references)
 
-> "Makes the specified desktop visible and activates it. This enables the desktop to receive input from the user." — Microsoft Learn (`SwitchDesktop`) [[3]](#references)
+> "Makes the specified desktop visible and activates it. This enables the desktop to receive input from the user." - Microsoft Learn (`SwitchDesktop`) [[3]](#references)
 
 Because `SendInput` targets only the active input desktop, hidden Win32 desktops cannot run silent parallel `SendInput` streams without visibly switching the user's screen [[1]](#references)[[3]](#references)[[4]](#references).
 
@@ -25,14 +25,14 @@ Because `SendInput` targets only the active input desktop, hidden Win32 desktops
 Model shared and isolated environments as one **`Workspace`** type (`WorkspaceKind`) in `mio-proto`.
 Agent clients then use identical `Region`, `Seat`, `InputFrame`, and `DeliveryTier` messages across all modes:
 
-1. **`WorkspaceKind::SharedDesktop` (`workspace_id = 1`) — Implemented on Windows v0.1:**
+1. **`WorkspaceKind::SharedDesktop` (`workspace_id = 1`) - Implemented on Windows v0.1:**
    * Always exists and exposes the live monitor layout as `Region` records.
    * Uses Per-Monitor-V2 DPI awareness (`DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`) and refreshes monitor bounds on `WM_DISPLAYCHANGE`, emitting `WorkspaceTopologyChanged`.
    * Runs background agent input through non-disruptive tiers (CDP, UIA, targeted Win32 messages, synthetic pointers) with passive human-activity yield.
-2. **`WorkspaceKind::IsolatedVisual` (Off-Screen Virtual Display, Same Session) — Future Scope:**
+2. **`WorkspaceKind::IsolatedVisual` (Off-Screen Virtual Display, Same Session) - Future Scope:**
    * **Windows:** Pair an external WHQL-signed Indirect Display Driver (`IddCx`) UMDF driver [[5]](#references) with focus-free input tiers. This creates off-screen virtual monitors in user mode without kernel instability.
    * **macOS:** Do not use undocumented private CoreGraphics APIs (`CGVirtualDisplay`). Require a public `DriverKit` display extension [[13]](#references) or route to `IsolatedSession`.
-3. **`WorkspaceKind::IsolatedSession` (Independent Focus & Display Session) — Future Scope:**
+3. **`WorkspaceKind::IsolatedSession` (Independent Focus & Display Session) - Future Scope:**
    * **Windows:** Integrate with Windows 11 Agent Workspace [[6]](#references)[[7]](#references) or an isolated Windows session running a child `mio-daemon` worker. Each session then owns an independent active input desktop.
    * **Linux:** Spawn lightweight headless Wayland compositors with `wlroots` [[8]](#references) and capture frames through `wlr-screencopy-unstable-v1` [[9]](#references) or PipeWire [[10]](#references).
    * **macOS:** Use Apple's public `Virtualization` framework [[11]](#references) and `ScreenCaptureKit` [[12]](#references).
@@ -64,16 +64,16 @@ Agent clients then use identical `Region`, `Seat`, `InputFrame`, and `DeliveryTi
 
 ## References
 
-1. Microsoft Learn, *"Desktops (Window Stations and Desktops)"* — https://learn.microsoft.com/en-us/windows/win32/winstation/desktops
-2. Microsoft Learn, *`CreateDesktopW` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw
-3. Microsoft Learn, *`SwitchDesktop` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-switchdesktop
-4. Microsoft Learn, *`SendInput` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
-5. Microsoft Learn, *"Indirect Display Driver Model Overview (`IddCx`)"* — https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview
-6. Microsoft Support, *"Experimental agentic features (Windows 11 Agent Workspace)"* — https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features
-7. Microsoft Developer, *"Agentic Windows Platform"* — https://developer.microsoft.com/en-us/windows/agentic
-8. Freedesktop / `wlroots` — Modular Wayland compositor library (future Linux scope) — https://gitlab.freedesktop.org/wlroots/wlroots
-9. Wayland Explorer, *`wlr-screencopy-unstable-v1` protocol* (future Linux scope) — https://wayland.app/protocols/wlr-screencopy-unstable-v1
-10. PipeWire — Linux multimedia and screen-capture graph (future Linux scope) — https://pipewire.org/
-11. Apple Developer Documentation, *`Virtualization` Framework* (future macOS scope) — https://developer.apple.com/documentation/virtualization
-12. Apple Developer Documentation, *`ScreenCaptureKit` Framework* (future macOS scope) — https://developer.apple.com/documentation/screencapturekit
-13. Apple Developer Documentation, *`DriverKit` Framework* (future macOS scope) — https://developer.apple.com/documentation/driverkit
+1. Microsoft Learn, *"Desktops (Window Stations and Desktops)"* - https://learn.microsoft.com/en-us/windows/win32/winstation/desktops
+2. Microsoft Learn, *`CreateDesktopW` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw
+3. Microsoft Learn, *`SwitchDesktop` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-switchdesktop
+4. Microsoft Learn, *`SendInput` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
+5. Microsoft Learn, *"Indirect Display Driver Model Overview (`IddCx`)"* - https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview
+6. Microsoft Support, *"Experimental agentic features (Windows 11 Agent Workspace)"* - https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features
+7. Microsoft Developer, *"Agentic Windows Platform"* - https://developer.microsoft.com/en-us/windows/agentic
+8. Freedesktop / `wlroots` - Modular Wayland compositor library (future Linux scope) - https://gitlab.freedesktop.org/wlroots/wlroots
+9. Wayland Explorer, *`wlr-screencopy-unstable-v1` protocol* (future Linux scope) - https://wayland.app/protocols/wlr-screencopy-unstable-v1
+10. PipeWire - Linux multimedia and screen-capture graph (future Linux scope) - https://pipewire.org/
+11. Apple Developer Documentation, *`Virtualization` Framework* (future macOS scope) - https://developer.apple.com/documentation/virtualization
+12. Apple Developer Documentation, *`ScreenCaptureKit` Framework* (future macOS scope) - https://developer.apple.com/documentation/screencapturekit
+13. Apple Developer Documentation, *`DriverKit` Framework* (future macOS scope) - https://developer.apple.com/documentation/driverkit

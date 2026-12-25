@@ -1,6 +1,6 @@
 # ADR-0004: Tiered Per-OS Input Delivery Backends
 
-* **Status:** Accepted — Windows Tiers 2–5 Implemented & Tested; Linux and macOS Backends Deferred (Future Scope)
+* **Status:** Accepted - Windows Tiers 2–5 Implemented & Tested; Linux and macOS Backends Deferred (Future Scope)
 * **Date:** 2026-12-11
 * **Updated:** 2026-12-25
 * **Scope:** Windows 10/11 delivery router (`mio-backend-win`, `mio-bridge-cdp`, `mio-mcp`) tested; Linux and macOS tiers are future scope.
@@ -13,15 +13,15 @@ On **Windows**, hardware input feeds one global cursor and one foreground focus 
 1. **UI Automation (`IUIAutomation`)** provides semantic control patterns (`IInvokeProvider`, `IValueProvider`) and tree inspection [[7]](#references)[[8]](#references)[[9]](#references).
    * Its default transaction timeout is **20 seconds**, which can stall background threads if a target app hangs [[10]](#references):
 
-> "The default transaction timeout value is 20 seconds." — Microsoft Learn (`IUIAutomation2::put_TransactionTimeout`) [[10]](#references)
+> "The default transaction timeout value is 20 seconds." - Microsoft Learn (`IUIAutomation2::put_TransactionTimeout`) [[10]](#references)
 
    * Uncached property queries cross process boundaries on every field read. Microsoft recommends batched **`IUIAutomationCacheRequest`** calls to avoid this penalty [[11]](#references):
 
-> "Retrieving properties and control patterns through UI Automation requires cross-process calls that can slow down performance. By caching values of proprieties and control patterns in a batch operation, you can enhance the performance of your application." — Microsoft Learn (*UI Automation Caching*) [[11]](#references)
+> "Retrieving properties and control patterns through UI Automation requires cross-process calls that can slow down performance. By caching values of proprieties and control patterns in a batch operation, you can enhance the performance of your application." - Microsoft Learn (*UI Automation Caching*) [[11]](#references)
 
 2. **Synthetic Pointer Injection** (`CreateSyntheticPointerDevice` + `InjectSyntheticPointerInput`) injects `PT_TOUCH` or `PT_PEN` contacts without warping the user's physical mouse cursor [[12]](#references)[[13]](#references)[[14]](#references):
 
-> "Configures the pointer injection device for the calling application, and initializes the maximum number of simultaneous pointers that the app can inject." — Microsoft Learn (`CreateSyntheticPointerDevice`) [[12]](#references)
+> "Configures the pointer injection device for the calling application, and initializes the maximum number of simultaneous pointers that the app can inject." - Microsoft Learn (`CreateSyntheticPointerDevice`) [[12]](#references)
 
 3. **Targeted Win32 Messages (`PostMessageW`)** deliver mouse, drag, scroll, key, and UTF-8 text events to resolved child windows (such as `Chrome_RenderWidgetHostHWND` or `RichEditD2DPT`). This avoids focus stealing while obeying UIPI [[15]](#references).
 
@@ -30,7 +30,7 @@ For **Chromium and Electron apps**, the **Chrome DevTools Protocol (CDP) `Input`
 For future **Linux** and **macOS** backends:
 * Wayland supports dynamic per-client seats via `ext-transient-seat-v1` [[1]](#references) plus `wlr-virtual-pointer-unstable-v1` [[2]](#references), `virtual-keyboard-unstable-v1` [[3]](#references), and **`libei`** over XDG Desktop Portal `RemoteDesktop` [[4]](#references)[[5]](#references):
 
-> "libei is a library for Emulated Input, primarily aimed at the Wayland stack." — Freedesktop (`libei`) [[4]](#references)
+> "libei is a library for Emulated Input, primarily aimed at the Wayland stack." - Freedesktop (`libei`) [[4]](#references)
 
 * Legacy X11 supports multi-pointer master pairs via XInput 2 (`XIChangeHierarchy` in `XI2proto.txt`) [[6]](#references).
 * macOS exposes `AXUIElement` [[18]](#references) and `CGEvent.postToPid(_:)` [[19]](#references) for non-global targeting.
@@ -78,23 +78,23 @@ Pair the delivery tiers with two agent-first transport optimizations implemented
 
 ## References
 
-1. Wayland Explorer, *`ext-transient-seat-v1` protocol* (future Linux scope) — https://wayland.app/protocols/ext-transient-seat-v1
-2. Wayland Explorer, *`wlr-virtual-pointer-unstable-v1` protocol* (future Linux scope) — https://wayland.app/protocols/wlr-virtual-pointer-unstable-v1
-3. Wayland Explorer, *`virtual-keyboard-unstable-v1` protocol* (future Linux scope) — https://wayland.app/protocols/virtual-keyboard-unstable-v1
-4. Freedesktop.org, *`libei` — Emulated Input library and protocol* (future Linux scope) — https://gitlab.freedesktop.org/libinput/libei
-5. XDG Desktop Portal Specification, *`org.freedesktop.portal.RemoteDesktop`* (future Linux scope) — https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
-6. X.Org Foundation, *The X Input Extension Version 2.x Protocol Specification (`XI2proto.txt`)* (future Linux scope) — https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/blob/master/specs/XI2proto.txt
-7. Microsoft Learn, *`IUIAutomation` interface* — https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomation
-8. Microsoft Learn, *`IInvokeProvider` interface* — https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-iinvokeprovider
-9. Microsoft Learn, *`IValueProvider` interface* — https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-ivalueprovider
-10. Microsoft Learn, *`IUIAutomation2::put_TransactionTimeout` method* — https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomation2-put_transactiontimeout
-11. Microsoft Learn, *Caching in UI Automation Clients (`IUIAutomationCacheRequest`)* — https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingclientoverview
-12. Microsoft Learn, *`CreateSyntheticPointerDevice` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createsyntheticpointerdevice
-13. Microsoft Learn, *`CreateSyntheticPointerDevice2` function (`winuser.h`)* (future Windows 11 `PT_TOUCHPAD`) — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createsyntheticpointerdevice2
-14. Microsoft Learn, *`InjectSyntheticPointerInput` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-injectsyntheticpointerinput
-15. Microsoft Learn, *`PostMessageW` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew
-16. Microsoft Learn, *`SendInput` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
-17. Chrome DevTools Protocol, *`Input` Domain* — https://chromedevtools.github.io/devtools-protocol/tot/Input/
-18. Apple Developer Documentation, *`AXUIElement`* (future macOS scope) — https://developer.apple.com/documentation/applicationservices/axuielement
-19. Apple Developer Documentation, *`CGEvent.postToPid(_:)`* (future macOS scope) — https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)
-20. GNOME / GTK Documentation, *AT-SPI2* (future Linux scope) — https://docs.gtk.org/atspi2/
+1. Wayland Explorer, *`ext-transient-seat-v1` protocol* (future Linux scope) - https://wayland.app/protocols/ext-transient-seat-v1
+2. Wayland Explorer, *`wlr-virtual-pointer-unstable-v1` protocol* (future Linux scope) - https://wayland.app/protocols/wlr-virtual-pointer-unstable-v1
+3. Wayland Explorer, *`virtual-keyboard-unstable-v1` protocol* (future Linux scope) - https://wayland.app/protocols/virtual-keyboard-unstable-v1
+4. Freedesktop.org, *`libei` - Emulated Input library and protocol* (future Linux scope) - https://gitlab.freedesktop.org/libinput/libei
+5. XDG Desktop Portal Specification, *`org.freedesktop.portal.RemoteDesktop`* (future Linux scope) - https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
+6. X.Org Foundation, *The X Input Extension Version 2.x Protocol Specification (`XI2proto.txt`)* (future Linux scope) - https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/blob/master/specs/XI2proto.txt
+7. Microsoft Learn, *`IUIAutomation` interface* - https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomation
+8. Microsoft Learn, *`IInvokeProvider` interface* - https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-iinvokeprovider
+9. Microsoft Learn, *`IValueProvider` interface* - https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-ivalueprovider
+10. Microsoft Learn, *`IUIAutomation2::put_TransactionTimeout` method* - https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomation2-put_transactiontimeout
+11. Microsoft Learn, *Caching in UI Automation Clients (`IUIAutomationCacheRequest`)* - https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingclientoverview
+12. Microsoft Learn, *`CreateSyntheticPointerDevice` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createsyntheticpointerdevice
+13. Microsoft Learn, *`CreateSyntheticPointerDevice2` function (`winuser.h`)* (future Windows 11 `PT_TOUCHPAD`) - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createsyntheticpointerdevice2
+14. Microsoft Learn, *`InjectSyntheticPointerInput` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-injectsyntheticpointerinput
+15. Microsoft Learn, *`PostMessageW` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew
+16. Microsoft Learn, *`SendInput` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
+17. Chrome DevTools Protocol, *`Input` Domain* - https://chromedevtools.github.io/devtools-protocol/tot/Input/
+18. Apple Developer Documentation, *`AXUIElement`* (future macOS scope) - https://developer.apple.com/documentation/applicationservices/axuielement
+19. Apple Developer Documentation, *`CGEvent.postToPid(_:)`* (future macOS scope) - https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)
+20. GNOME / GTK Documentation, *AT-SPI2* (future Linux scope) - https://docs.gtk.org/atspi2/

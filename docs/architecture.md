@@ -85,13 +85,13 @@ When a seat targets `(region_id, x, y)` or a bound `HWND`:
    * Resolve `HWND` → `PID` (`GetWindowThreadProcessId`).
    * Query process integrity level (`GetTokenInformation(TokenIntegrityLevel)`): if higher than daemon (UIPI barrier) → `TIER_BLOCKED_BY_POLICY`.
    * Check protected process status (`PROCESS_PROTECTION_INFORMATION`), fullscreen-exclusive D3D/DXGI state, and user/default denylist (anti-cheat launchers, games, password managers) → `TIER_BLOCKED_BY_POLICY`.
-2. **Tier 2 — Semantic / Direct App Bridge (Preferred for Simultaneous Typing & Clicking):**
+2. **Tier 2 - Semantic / Direct App Bridge (Preferred for Simultaneous Typing & Clicking):**
    * **Chromium / Electron Bridge (`mio-bridge-cdp`):** If the target app has an opted-in debug/CDP socket (browser or Electron app), route `Pointer*`, `KeyEvent`, and `TextCommit` over CDP `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText`. Supports **100% true simultaneous multi-agent interaction** even in occluded or off-screen windows.
    * **Windows UI Automation (`IUIAutomation`):** Dedicated COM MTA worker with bounded `IUIAutomation2::put_TransactionTimeout` and batched `IUIAutomationCacheRequest` property reads (BFS depth 24, 512 elements, empty-wrapper skipping). Executes `IInvokeProvider::Invoke`, `IValueProvider::SetValue`, `IToggleProvider::Toggle`, and `IScrollProvider::Scroll` without moving the physical mouse or stealing focus.
-3. **Tier 3 — Synthetic Multi-Pointer + Targeted Win32 Messages:**
+3. **Tier 3 - Synthetic Multi-Pointer + Targeted Win32 Messages:**
    * **Pointer:** Use `CreateSyntheticPointerDevice` (`PT_TOUCH` | `PT_PEN`, Win 10 1809+) / `CreateSyntheticPointerDevice2` (Win 11, adding `PT_TOUCHPAD`) + `InjectSyntheticPointerInput`. Assign a distinct `pointerId` per `Seat` so multiple agents can click/drag simultaneously on touch/pointer-aware Win32/WPF/WinUI/UWP apps without moving the system mouse cursor.
    * **Typing (`TextCommit` / `KeyEvent`):** For standard Win32 controls that respond to background messages, dispatch `PostMessageW(hwnd, WM_CHAR / WM_KEYDOWN / WM_KEYUP, ...)` directly to the child control `HWND`.
-4. **Tier 4 — Cooperative Serialized `SendInput` (Opt-In Only):**
+4. **Tier 4 - Cooperative Serialized `SendInput` (Opt-In Only):**
    * Only used if the seat explicitly set `ALLOW_SERIALIZED_FALLBACK`, the human is idle (`now - last_human_input_ns > idle_threshold_ms`), and the target window is not policy-blocked.
    * Acquires the global foreground micro-lock, executes the frame, and immediately yields if any Raw Input event arrives.
 
@@ -154,7 +154,7 @@ Every `SubmitFrame` and `BindTarget` passes through `mio-core::policy::PolicyGua
 3. **Rate & Abuse Limiting:**
    * Configurable per-seat token bucket (default: 500 pointer frames/sec, 120 key events/sec) prevents runaway agent loops from starving the OS window manager.
 4. **Structured Audit Log:**
-   * Optional ring-buffered audit log recording `(timestamp, session_id, seat_id, target_app, delivery_tier, op_summary)`—never logging sensitive keystroke payloads when `privacy_redact = true`.
+   * Optional ring-buffered audit log recording `(timestamp, session_id, seat_id, target_app, delivery_tier, op_summary)` - never logging sensitive keystroke payloads when `privacy_redact = true`.
 
 ---
 

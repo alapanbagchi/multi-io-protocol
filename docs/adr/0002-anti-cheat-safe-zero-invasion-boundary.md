@@ -1,6 +1,6 @@
 # ADR-0002: Anti-Cheat-Safe Zero-Invasion Boundary
 
-* **Status:** Accepted — Implemented (Windows v0.1)
+* **Status:** Accepted - Implemented (Windows v0.1)
 * **Date:** 2026-12-11
 * **Updated:** 2026-12-25
 * **Scope:** Windows 10/11 policy guard and IPC security (tested); Linux and macOS permission rules are future scope.
@@ -14,18 +14,18 @@ Earlier Windows multi-cursor tools used two invasive methods to control multiple
 Modern Windows security systems and kernel anti-cheats actively block or flag both methods:
 * **Kernel-Mode Code Signing** requires valid kernel signatures on 64-bit Windows [[4]](#references):
 
-> "64-bit versions of Windows starting with Windows Vista The kernel-mode code signing policy requires that a kernel-mode driver be signed as..." — Microsoft Learn [[4]](#references)
+> "64-bit versions of Windows starting with Windows Vista The kernel-mode code signing policy requires that a kernel-mode driver be signed as..." - Microsoft Learn [[4]](#references)
 
 * **Memory Integrity (HVCI)** enforces strict virtualization-based protection over kernel code [[5]](#references):
 
-> "When this is enabled kernel mode memory protections are enforced and the Code Integrity validation path is protected by the Virtualization Based Security feature." — Microsoft Learn [[5]](#references)
+> "When this is enabled kernel mode memory protections are enforced and the Code Integrity validation path is protected by the Virtualization Based Security feature." - Microsoft Learn [[5]](#references)
 
 * Microsoft's **Virtual HID Framework (VHF)** creates virtual HID sources from a KMDF kernel driver [[6]](#references). VHF still requires kernel driver signing and still feeds Windows' single global mouse cursor and foreground focus queue.
 * **User Interface Privilege Isolation (UIPI)** blocks lower-integrity processes from sending input to elevated windows [[7]](#references)[[8]](#references):
 
-> "This function is subject to UIPI. Applications are permitted to inject input only into applications that are at an equal or lesser integrity level." — Microsoft Learn (`SendInput`) [[7]](#references)
+> "This function is subject to UIPI. Applications are permitted to inject input only into applications that are at an equal or lesser integrity level." - Microsoft Learn (`SendInput`) [[7]](#references)
 
-> "Starting with Windows Vista, message posting is subject to UIPI. The thread of a process can post messages only to message queues of threads in processes of lesser or equal integrity level." — Microsoft Learn (`PostMessageW`) [[8]](#references)
+> "Starting with Windows Vista, message posting is subject to UIPI. The thread of a process can post messages only to message queues of threads in processes of lesser or equal integrity level." - Microsoft Learn (`PostMessageW`) [[8]](#references)
 
 * **Protected Process Light (PPL)** protects system, anti-malware, and third-party protected processes from external access. `GetProcessInformation` exposes this state through `ProcessProtectionLevelInfo` [[9]](#references).
 
@@ -73,15 +73,15 @@ Enforce a strict **Zero-Invasion Boundary** across every crate and every future 
 
 ## References
 
-1. `Ilyaki/ProtoInput` — Windows multi-instance input hooking engine — https://github.com/Ilyaki/ProtoInput
-2. `SplitScreen-Me/splitscreenme-nucleus` (Nucleus Co-Op) — https://github.com/SplitScreen-Me/splitscreenme-nucleus
-3. `oblitum/Interception` — Windows kernel keyboard/mouse filter driver — https://github.com/oblitum/Interception
-4. Microsoft Learn, *"Kernel-Mode Code Signing Policy"* — https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-
-5. Microsoft Learn, *"Enable virtualization-based protection of code integrity (HVCI)"* — https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity
-6. Microsoft Learn, *"Write a HID source driver by using Virtual HID Framework (VHF)"* — https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-
-7. Microsoft Learn, *`SendInput` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
-8. Microsoft Learn, *`PostMessageW` function (`winuser.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew
-9. Microsoft Learn, *`GetProcessInformation` function (`processthreadsapi.h`)* — https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessinformation
-10. XDG Desktop Portal Specification, *`org.freedesktop.portal.RemoteDesktop`* (future Linux scope) — https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
-11. Apple Developer Documentation, *`AXUIElement`* (future macOS scope) — https://developer.apple.com/documentation/applicationservices/axuielement
-12. Apple Developer Documentation, *`CGEvent.tapCreate`* (future macOS scope) — https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsOfInterest:callback:userInfo:)
+1. `Ilyaki/ProtoInput` - Windows multi-instance input hooking engine - https://github.com/Ilyaki/ProtoInput
+2. `SplitScreen-Me/splitscreenme-nucleus` (Nucleus Co-Op) - https://github.com/SplitScreen-Me/splitscreenme-nucleus
+3. `oblitum/Interception` - Windows kernel keyboard/mouse filter driver - https://github.com/oblitum/Interception
+4. Microsoft Learn, *"Kernel-Mode Code Signing Policy"* - https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-
+5. Microsoft Learn, *"Enable virtualization-based protection of code integrity (HVCI)"* - https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity
+6. Microsoft Learn, *"Write a HID source driver by using Virtual HID Framework (VHF)"* - https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-
+7. Microsoft Learn, *`SendInput` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput
+8. Microsoft Learn, *`PostMessageW` function (`winuser.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew
+9. Microsoft Learn, *`GetProcessInformation` function (`processthreadsapi.h`)* - https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessinformation
+10. XDG Desktop Portal Specification, *`org.freedesktop.portal.RemoteDesktop`* (future Linux scope) - https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
+11. Apple Developer Documentation, *`AXUIElement`* (future macOS scope) - https://developer.apple.com/documentation/applicationservices/axuielement
+12. Apple Developer Documentation, *`CGEvent.tapCreate`* (future macOS scope) - https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsOfInterest:callback:userInfo:)

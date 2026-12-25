@@ -9,7 +9,7 @@
 <h3 align="center">Multi-IO Protocol &amp; Virtual Seat Runtime for AI Agents</h3>
 
 <p align="center">
-  <strong>Agent-first, sub-millisecond multi-cursor and multi-keyboard desktop control — built for parallel AI agents without disrupting a human's workflow.</strong>
+  <strong>Agent-first, sub-millisecond multi-cursor and multi-keyboard desktop control - built for parallel AI agents without disrupting a human's workflow.</strong>
 </p>
 
 <p align="center">
@@ -27,15 +27,15 @@
 
 ## Why MIO Exists
 
-Modern AI agents can plan, browse, code, and spawn parallel subagents simultaneously. They are naturally **multiprocess** — yet desktop operating systems still trap them behind **one physical cursor and one foreground keyboard focus**.
+Modern AI agents can plan, browse, code, and spawn parallel subagents simultaneously. They are naturally **multiprocess** - yet desktop operating systems still trap them behind **one physical cursor and one foreground keyboard focus**.
 
 That mismatch creates three hard walls for real-time computer-use agents:
 
 1. **The Singleton I/O Bottleneck:** Multiprocessing agent swarms are forced to take turns over one mouse (`SendInput`) or spin up heavyweight, high-latency VMs just to operate two apps at once.
 2. **The Human-Agent Cursor War:** Legacy automation steals window focus, warps the user's physical mouse, overwrites the clipboard, and leaves stuck modifiers (`Ctrl`/`Shift`) whenever an agent crashes or times out.
-3. **The Anti-Cheat & Security Trap:** Historical multi-cursor hacks rely on DLL injection, global `WndProc` hooking, memory patching, or unsigned kernel filter drivers — immediately tripping kernel anti-cheats (Vanguard, Easy Anti-Cheat, BattlEye), breaking Secure Boot / HVCI, and triggering EDR alerts.
+3. **The Anti-Cheat & Security Trap:** Historical multi-cursor hacks rely on DLL injection, global `WndProc` hooking, memory patching, or unsigned kernel filter drivers - immediately tripping kernel anti-cheats (Vanguard, Easy Anti-Cheat, BattlEye), breaking Secure Boot / HVCI, and triggering EDR alerts.
 
-**MIO is built agent-first from the ground up — without disrupting the human's workflow.** It gives every agent its own **Virtual Seat** — an independent virtual cursor, keyboard channel, exclusive or shared window lease, sub-window region lock, and customizable GPU overlay — delivered strictly through documented, zero-invasion OS APIs so agents run at full speed in parallel while you keep working uninterrupted on the same machine.
+**MIO is built agent-first from the ground up - without disrupting the human's workflow.** It gives every agent its own **Virtual Seat** - an independent virtual cursor, keyboard channel, exclusive or shared window lease, sub-window region lock, and customizable GPU overlay - delivered strictly through documented, zero-invasion OS APIs so agents run at full speed in parallel while you keep working uninterrupted on the same machine.
 
 ---
 
@@ -50,10 +50,10 @@ MIO is implemented end-to-end in pure **Rust** (10 workspace crates, an exported
   - Concurrent seat lifecycle, exclusive and shared-read-only window leases, atomic zero-gap **`TransferLease`** handoffs, and sub-window **`AcquireRegionLock`** pane reservations so multiple agents can safely collaborate even inside the same window.
   - Per-seat rate limiting, heartbeat liveness tracking, and automatic **Dead-Man Release** (releasing all held mouse buttons, touches, and keyboard modifiers on disconnect, crash, yield, or emergency stop).
 - **Tiered Zero-Focus-Steal Windows Delivery (`mio-backend-win` & `mio-bridge-cdp`)**
-  - **Tier 1 — Native App Bridges (CDP):** Loopback-only Chromium DevTools Protocol client + `/json/list` target discovery.
-  - **Tier 2 — Cached Semantic UI Automation (UIA):** Dedicated COM MTA worker with bounded `TransactionTimeout`, `IUIAutomationCacheRequest` batched property reads, breadth-first document-order traversal up to depth 24 (512 elements), and empty-wrapper filtering so deep Chrome/Electron DOMs are fast and clean.
-  - **Tier 3 — Targeted Synthetic Input:** Occlusion-safe child control resolution with bounded TTL caching (`Chrome_RenderWidgetHostHWND`, `Edit`/`RichEditD2DPT`, Win32 controls), targeted mouse/button/drag/scroll/key/text delivery without stealing focus or touching the human clipboard, and `CreateSyntheticPointerDevice` (`PT_TOUCH` / `PT_PEN` with `POINTER_FEEDBACK_NONE`).
-  - **Tier 4 — Cooperative Serialized Fallback:** Explicit opt-in only (`SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK`), never used silently.
+  - **Tier 1 - Native App Bridges (CDP):** Loopback-only Chromium DevTools Protocol client + `/json/list` target discovery.
+  - **Tier 2 - Cached Semantic UI Automation (UIA):** Dedicated COM MTA worker with bounded `TransactionTimeout`, `IUIAutomationCacheRequest` batched property reads, breadth-first document-order traversal up to depth 24 (512 elements), and empty-wrapper filtering so deep Chrome/Electron DOMs are fast and clean.
+  - **Tier 3 - Targeted Synthetic Input:** Occlusion-safe child control resolution with bounded TTL caching (`Chrome_RenderWidgetHostHWND`, `Edit`/`RichEditD2DPT`, Win32 controls), targeted mouse/button/drag/scroll/key/text delivery without stealing focus or touching the human clipboard, and `CreateSyntheticPointerDevice` (`PT_TOUCH` / `PT_PEN` with `POINTER_FEEDBACK_NONE`).
+  - **Tier 4 - Cooperative Serialized Fallback:** Explicit opt-in only (`SEAT_FLAG_ALLOW_SERIALIZED_FALLBACK`), never used silently.
   - **Per-Monitor-V2 DPI Awareness & Hot-Plug Topology:** Native `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` with `WM_DISPLAYCHANGE` refresh and `WorkspaceTopologyChanged` broadcasts.
 - **Capture-Aware GPU Cursor Overlay (`mio-overlay`)**
   - Hardware-accelerated Direct3D 11 + Direct2D + DirectComposition transparent overlay with coalesced `WM_APP_REDRAW` wakeups and shared GPU brush reuse.
@@ -159,7 +159,7 @@ All numbers below were measured in `--release` on **Windows 11 (x86_64)** direct
 To validate real-world multi-cursor behavior beyond microbenchmarks, two independent LLM agents (`mio-mcp` over stdio) were run **simultaneously** against two separate unfocused Chrome windows (Chimp Test + Verbal Memory) with live DirectComposition cursors and teleport trails enabled:
 
 - **Accuracy:** **100%** across both concurrent agents (39/39 Chimp Test tiles cleared across 6 rounds with 0 strikes; 18/18 Verbal Memory with 3/3 lives remaining) with zero focus stealing and zero cross-window interference.
-- **Per-Click MIO Dispatch Latency:** **29–118 µs** (median ~45–55 µs) — accounting for **< 0.01%** of total wall-clock execution time.
+- **Per-Click MIO Dispatch Latency:** **29–118 µs** (median ~45–55 µs) - accounting for **< 0.01%** of total wall-clock execution time.
 - **Bottleneck Attribution:** Exact session-log timestamps confirmed **92%–96%** of end-to-end wall-clock time was upstream LLM API latency, while MIO's `mio_run_batch` + `verify_mode: "uia"` collapsed entire multi-tile turns into single tool calls.
 
 ### Quick Latency Check Locally
@@ -308,9 +308,9 @@ High-impact areas looking for contributors:
 
 ## Documentation Index
 
-- **[Protocol Specification v0.1](docs/protocol-spec.md)** — Wire framing, transport layers, object lifecycle, message catalog, frame atomicity, and safety invariants.
-- **[System Architecture & Build Blueprint](docs/architecture.md)** — Crate structure, threading model, per-OS tiered delivery router, overlay pipeline, policy guard, and testing strategy.
-- **[Architecture Decision Records (ADRs)](docs/adr/README.md)** — Start with **[`docs/adr/Readme-First.md`](docs/adr/Readme-First.md)** (ASD-STE100 format & reference guide)
+- **[Protocol Specification v0.1](docs/protocol-spec.md)** - Wire framing, transport layers, object lifecycle, message catalog, frame atomicity, and safety invariants.
+- **[System Architecture & Build Blueprint](docs/architecture.md)** - Crate structure, threading model, per-OS tiered delivery router, overlay pipeline, policy guard, and testing strategy.
+- **[Architecture Decision Records (ADRs)](docs/adr/README.md)** - Start with **[`docs/adr/Readme-First.md`](docs/adr/Readme-First.md)** (ASD-STE100 format & reference guide)
   - [ADR-0001: Rust Native Core with Exported C ABI](docs/adr/0001-rust-core-with-c-abi.md)
   - [ADR-0002: Anti-Cheat-Safe Zero-Invasion Boundary](docs/adr/0002-anti-cheat-safe-zero-invasion-boundary.md)
   - [ADR-0003: Unified Dual-Workspace Model (Shared & Isolated)](docs/adr/0003-dual-workspace-model-shared-and-isolated.md)

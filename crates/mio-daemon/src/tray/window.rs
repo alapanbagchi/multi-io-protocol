@@ -103,7 +103,7 @@ fn setup_tray(
     }));
     // SAFETY: `context` lives until the tray message loop terminates.
     unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, context as isize) };
-    let tip = "MIO Daemon — 0 active seats";
+    let tip = "MIO Daemon: 0 active seats";
     let data = notify_data(hwnd, icon, NIF_MESSAGE | NIF_ICON | NIF_TIP, tip);
     // SAFETY: `hwnd` is valid and `data` is fully initialized.
     if !unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool() {
@@ -155,7 +155,7 @@ unsafe extern "system" fn tray_wnd_proc(
         }
         if msg == WM_TRAY_REFRESH {
             let count = context.active_seats.load(Ordering::Acquire);
-            let tip = format!("MIO Daemon — {count} active seats");
+            let tip = format!("MIO Daemon: {count} active seats");
             let data = notify_data(hwnd, context.icon, NIF_TIP, &tip);
             // SAFETY: `hwnd` is our window and `data` is initialized.
             let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };

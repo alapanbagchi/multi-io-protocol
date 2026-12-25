@@ -90,4 +90,4 @@ When you propose a new OS backend, wire change, or security change:
 
 ## References
 
-1. Aerospace, Security and Defence Industries Association of Europe (ASD), *ASD-STE100 Simplified Technical English Specification* — https://www.asd-ste100.org/
+1. Aerospace, Security and Defence Industries Association of Europe (ASD), *ASD-STE100 Simplified Technical English Specification* - https://www.asd-ste100.org/

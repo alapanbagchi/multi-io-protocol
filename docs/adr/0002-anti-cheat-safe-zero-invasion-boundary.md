@@ -2,7 +2,7 @@
 
 * **Status:** Accepted - Implemented (Windows v0.1)
 * **Date:** 2026-12-11
-* **Updated:** 2026-12-25
+* **Updated:** 2026-12-26
 * **Scope:** Windows 10/11 policy guard and IPC security (tested); Linux and macOS permission rules are future scope.
 
 ## Context
@@ -11,7 +11,7 @@ Earlier Windows multi-cursor tools used two invasive methods to control multiple
 1. **DLL injection and API hooking:** Tools such as ProtoInput inject DLLs into target processes to hook `WndProc`, `GetForegroundWindow`, and Raw Input [[1]](#references)[[2]](#references).
 2. **Kernel input filter drivers:** Tools such as Interception install filter drivers in the Windows keyboard and mouse stacks [[3]](#references).
 
-Modern Windows security systems and kernel anti-cheats actively block or flag both methods:
+Modern Windows security systems and kernel anti-cheats (such as Riot Vanguard [[13]](#references)[[14]](#references), Easy Anti-Cheat [[15]](#references), and BattlEye [[16]](#references)) actively block or flag both methods, and Windows driver block rules restrict vulnerable or abusive kernel drivers [[17]](#references):
 * **Kernel-Mode Code Signing** requires valid kernel signatures on 64-bit Windows [[4]](#references):
 
 > "64-bit versions of Windows starting with Windows Vista The kernel-mode code signing policy requires that a kernel-mode driver be signed as..." - Microsoft Learn [[4]](#references)
@@ -85,3 +85,8 @@ Enforce a strict **Zero-Invasion Boundary** across every crate and every future 
 10. XDG Desktop Portal Specification, *`org.freedesktop.portal.RemoteDesktop`* (future Linux scope) - https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
 11. Apple Developer Documentation, *`AXUIElement`* (future macOS scope) - https://developer.apple.com/documentation/applicationservices/axuielement
 12. Apple Developer Documentation, *`CGEvent.tapCreate`* (future macOS scope) - https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsOfInterest:callback:userInfo:)
+13. Riot Games Support, *"What is Vanguard?"* - https://support-valorant.riotgames.com/hc/en-us/articles/360046160933-What-is-Vanguard
+14. Riot Games Support, *"Addressing Virtualization-based security (VBS) settings on Windows 10 (VAN9005)"* - https://support-valorant.riotgames.com/hc/en-us/articles/16941220890899-Addressing-Virtualization-based-security-VBS-settings-on-Windows-10-VAN9005-VALORANT
+15. Epic Online Services, *"Easy Anti-Cheat Documentation"* - https://dev.epicgames.com/docs/game-services/anti-cheat
+16. BattlEye, *"Support FAQ"* - https://www.battleye.com/support/faq/
+17. Microsoft Learn, *"Microsoft recommended driver block rules"* - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules

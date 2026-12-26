@@ -2,7 +2,7 @@
 
 * **Status:** Accepted - Implemented (Windows v0.1)
 * **Date:** 2026-12-11
-* **Updated:** 2026-12-25
+* **Updated:** 2026-12-26
 * **Scope:** Core workspace (tested on Windows 10/11); Linux and macOS crates are future scope.
 
 ## Context
@@ -77,4 +77,4 @@ External runtimes in C, C++, TypeScript, Go, or Zig must also bind to MIO native
 5. `reis` - Pure-Rust `libei` and `libeis` protocol crate (future Linux scope) - https://docs.rs/reis/latest/reis/
 6. `wayland-client` - Rust Wayland client bindings (future Linux scope) - https://docs.rs/wayland-client/latest/wayland_client/
 7. `x11rb` - Rust X11 protocol bindings (future Linux scope) - https://docs.rs/x11rb/latest/x11rb/
-8. Model Context Protocol, *Specification (2024-11-05)* - https://spec.modelcontextprotocol.io/specification/2024-11-05/
+8. Model Context Protocol, *Specification (2024-11-05)* - https://modelcontextprotocol.io/specification/2024-11-05

@@ -81,40 +81,74 @@ When a virtual seat is bound to a target (`window_id` or `cdp_url`), agents can 
 
 ## Architecture
 
+MIO separates its OS-agnostic protocol, seat/lease broker, CDP bridge, MCP server, C ABI, and overlay state engine from thin per-OS `PlatformBackend` and `OverlayRenderer` plugins. Solid boxes below are **implemented on Windows today**; dashed boxes are **coming soon**.
+
 ```mermaid
 flowchart TB
-    subgraph Agents["AI Agents & Multi-Agent Swarms"]
-        A1["Agent 1 (MCP / C ABI / Rust)"]
-        A2["Agent 2 (MCP / C ABI / Rust)"]
-        A3["Agent N (High-Freq ShmRing)"]
+    subgraph SharedClients["Shared Client & Agent Layer (Identical on Windows, Linux, macOS)"]
+        MCP["mio-mcp: 27 Native Agent Tools (MCP)"]
+        CABI["mio-cabi + include/mio.h (FFI)"]
+        CLI["mio-cli & mio-client (Rust SDK)"]
     end
 
-    subgraph IPC["MIO Wire Protocol v0.1 (Current-User SID DACL)"]
-        CP["Control Plane: Named Pipe (Binary Framing)"]
-        DP["Fast Data Plane: Event-Driven SPSC ShmRing"]
+    subgraph IPC["MIO Wire Protocol v0.1 (mio-proto: Shared Binary Framing & 64B ShmRing)"]
+        IPCWin["Windows: Named Pipe (SID DACL) + CreateFileMappingW"]
+        IPCUnix["Linux & macOS (Coming Soon): Unix Socket (0600) + shm_open"]
     end
 
-    subgraph Daemon["mio-daemon (Rust Native Core)"]
-        Broker["mio-core: Seat Manager, Leases & Region Locks"]
-        Arb["Seat Arbitrator, Human-Safe Yield & Dead-Man Release"]
-        Guard["Policy & Anti-Cheat Safety Guard (Cached PID/HWND)"]
-        Overlay["mio-overlay: DirectComposition GPU Cursors & Trails"]
-        Watch["Passive Raw Input Watcher + Ctrl+Alt+Pause Kill-Switch"]
+    subgraph Core["Shared Core Daemon Engine (mio-daemon + mio-core + mio-overlay core)"]
+        Broker["Seat Manager, Exclusive/Shared Leases & Region Locks"]
+        Arb["Arbitrator, Human-Safe Yield & Dead-Man Release"]
+        Guard["Policy & Anti-Cheat Guard"]
+        OvlCore["OverlayStateStore, JSON CursorTheme & Teleport Trails"]
+        CDP["Tier 1 Shared: mio-bridge-cdp (Chromium / Electron)"]
     end
 
-    subgraph Delivery["mio-backend-win: Tiered Zero-Invasion Delivery"]
-        T1["Tier 1: CDP Loopback Bridge"]
-        T2["Tier 2: Cached UIA MTA Worker (IUIAutomationCacheRequest)"]
-        T3["Tier 3: Targeted Win32 Messages + SyntheticPointer (PT_TOUCH/PT_PEN)"]
-        T4["Tier 4: Opt-In Cooperative Serialized Fallback"]
+    subgraph WinBackend["Windows Backend - Implemented (mio-backend-win + mio-overlay/win)"]
+        WinIO["Tier 2/3: Cached UIA + PostMessageW + SyntheticPointer"]
+        WinWatch["Passive Raw Input (RIDEV_INPUTSINK) + Ctrl+Alt+Pause"]
+        WinOvl["Direct2D + DirectComposition Overlay (WDA_EXCLUDEFROMCAPTURE)"]
+        WinIso["Isolated Workspaces: IddCx / Windows Agentic (Coming Soon)"]
     end
 
-    A1 & A2 & A3 --> CP & DP
-    CP & DP --> Broker
-    Watch --> Arb
+    subgraph LinuxBackend["Linux Backend - Coming Soon (mio-backend-linux + mio-overlay/linux)"]
+        LinIO["Tier 2/3: AT-SPI2 + Wayland ext-transient-seat / libei / X11 MPX"]
+        LinWatch["Passive libinput / Compositor Idle Watcher"]
+        LinOvl["Wayland wlr-layer-shell Overlay + PipeWire Capture"]
+        LinIso["Isolated Workspaces: Headless wlroots Compositor"]
+    end
+
+    subgraph MacBackend["macOS Backend - Coming Soon (mio-backend-macos + mio-overlay/macos)"]
+        MacIO["Tier 2/3: AXUIElement + CGEventPostToPid"]
+        MacWatch["Listen-Only CGEventTap Watcher"]
+        MacOvl["Click-Through NSWindow + ScreenCaptureKit Exclusion"]
+        MacIso["Isolated Workspaces: Virtualization.framework"]
+    end
+
+    MCP & CABI & CLI --> IPCWin
+    MCP & CABI & CLI -.-> IPCUnix
+    IPCWin --> Broker
+    IPCUnix -.-> Broker
     Broker --> Guard --> Arb
-    Arb --> Overlay
-    Arb --> T1 & T2 & T3 & T4
+    Arb --> OvlCore
+    Arb --> CDP
+    Arb --> WinIO
+    WinWatch --> Arb
+    OvlCore --> WinOvl
+    Arb -.-> WinIso
+    Arb -.-> LinIO
+    LinWatch -.-> Arb
+    OvlCore -.-> LinOvl
+    Arb -.-> LinIso
+    Arb -.-> MacIO
+    MacWatch -.-> Arb
+    OvlCore -.-> MacOvl
+    Arb -.-> MacIso
+
+    style IPCUnix stroke-dasharray: 5 5
+    style WinIso stroke-dasharray: 5 5
+    style LinuxBackend stroke-dasharray: 5 5
+    style MacBackend stroke-dasharray: 5 5
 ```
 
 ### Workspace Architecture

@@ -9,8 +9,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, KillTimer, RegisterClassExW, SetTimer,
     SetWindowDisplayAffinity, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW,
-    WNDCLASS_STYLES, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    WNDCLASS_STYLES, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use super::virtual_desktop::current_bounds;
@@ -69,10 +69,10 @@ impl OverlayWindow {
         // passed by reference only for the duration of the call.
         let _ = unsafe { RegisterClassExW(&wnd_class) };
 
-        // DirectComposition presents a premultiplied-alpha swapchain directly to DWM via
-        // WS_EX_NOREDIRECTIONBITMAP (no bare WS_EX_LAYERED which defaults alpha to 0).
-        // WS_EX_TRANSPARENT plus WM_NCHITTEST -> HTTRANSPARENT keeps the window click-through.
-        let base = WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+        // DirectComposition renders premultiplied alpha via WS_EX_NOREDIRECTIONBITMAP.
+        // WS_EX_LAYERED | WS_EX_TRANSPARENT makes win32k skip this HWND during
+        // cross-process hit-testing (HTTRANSPARENT only skips same-thread windows).
+        let base = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
         let ex_style = base | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
         // SAFETY: the class name/title are static NUL-terminated UTF-16 strings,
         // `hinstance` is the module handle obtained above, parent/menu are null,

@@ -21,12 +21,12 @@
 </p>
 
 <p align="center">
-  <a href="docs/assets/mio-demo.mp4">
-    <img src="docs/assets/mio-demo.gif" alt="MIO 4-seat simultaneous demo: two Aim Trainer windows and two Notepads driven concurrently with zero focus steal" width="880" />
-  </a>
+  <video src="docs/assets/mio-demo.mp4" controls autoplay loop muted playsinline width="880">
+    <a href="docs/assets/mio-demo.mp4">Watch MIO 4-seat simultaneous demo (1080p 60 FPS MP4)</a>
+  </video>
   <br />
   <sub>
-    <strong>4 independent virtual seats running simultaneously on Windows 11</strong> (2x Aim Trainer + 2x Notepad, zero focus stealing, live DirectComposition cursors &amp; teleport trails) · <a href="docs/assets/mio-demo.mp4">Watch full 1080p 60 FPS MP4</a>
+    <strong>4 independent virtual seats running simultaneously on Windows 11</strong> (2x Aim Trainer + 2x Notepad, zero focus stealing, live DirectComposition cursors &amp; teleport trails)
   </sub>
 </p>
 

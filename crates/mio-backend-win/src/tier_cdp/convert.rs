@@ -90,7 +90,11 @@ pub(crate) fn key_event_params(
     };
     let mut params = DispatchKeyEventParams::new(event);
     params.modifiers = Some(cdp_modifiers(modifiers));
-    params.key = Some(key.to_owned());
+    let shift = modifiers & (HID_MOD_LSHIFT | HID_MOD_RSHIFT) != 0;
+    let shifted_key = (!has_command_modifiers(modifiers))
+        .then(|| hid_usage_to_char(usage, shift).map(char_to_string))
+        .flatten();
+    params.key = Some(shifted_key.unwrap_or_else(|| key.to_owned()));
     params.code = Some(code.to_owned());
     params.windows_virtual_key_code = Some(i64::from(vk));
     params.native_virtual_key_code = Some(i64::from(vk));
@@ -144,4 +148,41 @@ fn cdp_modifiers(hid_modifiers: u16) -> u32 {
         modifiers |= 8;
     }
     modifiers
+}
+
+#[cfg(test)]
+mod tests {
+    use mio_proto::hid::{HID_KEY_1, HID_KEY_A, HID_MOD_LCTRL, HID_MOD_LSHIFT};
+
+    use super::*;
+
+    #[test]
+    fn cdp_key_event_applies_shifted_dom_key_and_text() {
+        let lower = key_event_params(HID_KEY_A, KeyState::Down, 0).expect("lowercase a");
+        assert_eq!(lower.key.as_deref(), Some("a"));
+        assert_eq!(lower.text.as_deref(), Some("a"));
+        assert_eq!(lower.unmodified_text.as_deref(), Some("a"));
+
+        let upper =
+            key_event_params(HID_KEY_A, KeyState::Down, HID_MOD_LSHIFT).expect("uppercase A");
+        assert_eq!(upper.key.as_deref(), Some("A"));
+        assert_eq!(upper.text.as_deref(), Some("A"));
+        assert_eq!(upper.unmodified_text.as_deref(), Some("a"));
+        assert_eq!(upper.modifiers, Some(8));
+
+        let bang = key_event_params(HID_KEY_1, KeyState::Down, HID_MOD_LSHIFT).expect("shifted 1");
+        assert_eq!(bang.key.as_deref(), Some("!"));
+        assert_eq!(bang.text.as_deref(), Some("!"));
+        assert_eq!(bang.unmodified_text.as_deref(), Some("1"));
+
+        let ctrl_a = key_event_params(HID_KEY_A, KeyState::Down, HID_MOD_LCTRL).expect("ctrl+a");
+        assert_eq!(ctrl_a.key.as_deref(), Some("a"));
+        assert_eq!(ctrl_a.text, None);
+        assert_eq!(ctrl_a.modifiers, Some(2));
+
+        let upper_up =
+            key_event_params(HID_KEY_A, KeyState::Up, HID_MOD_LSHIFT).expect("uppercase A up");
+        assert_eq!(upper_up.key.as_deref(), Some("A"));
+        assert_eq!(upper_up.text, None);
+    }
 }

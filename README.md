@@ -20,6 +20,16 @@
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0" /></a>
 </p>
 
+<p align="center">
+  <a href="docs/assets/mio-demo.mp4">
+    <img src="docs/assets/mio-demo.gif" alt="MIO 4-seat simultaneous demo: two Aim Trainer windows and two Notepads driven concurrently with zero focus steal" width="880" />
+  </a>
+  <br />
+  <sub>
+    <strong>4 independent virtual seats running simultaneously on Windows 11</strong> (2x Aim Trainer + 2x Notepad, zero focus stealing, live DirectComposition cursors &amp; teleport trails) · <a href="docs/assets/mio-demo.mp4">Watch full 1080p 60 FPS MP4</a>
+  </sub>
+</p>
+
 > **Current Support:** Built, benchmarked, and verified exclusively on **Windows 10 (2004+) / Windows 11**.  
 > **Future Scope:** Linux (Wayland [`ext-transient-seat-v1`](https://wayland.app/protocols/ext-transient-seat-v1) / [`libei`](https://gitlab.freedesktop.org/libinput/libei) / [`wlroots`](https://gitlab.freedesktop.org/wlroots/wlroots)), macOS ([`AXUIElement`](https://developer.apple.com/documentation/applicationservices/axuielement) / [`CGEventPostToPid`](<https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)>) / [`Virtualization.framework`](https://developer.apple.com/documentation/virtualization)), and Windows isolated display/session workspaces ([`IddCx`](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview) / [Windows Agentic](https://developer.microsoft.com/en-us/windows/agentic)). **Contributions are warmly welcome.**
 

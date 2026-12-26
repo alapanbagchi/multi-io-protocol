@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mio-logo-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/mio-logo-light.svg" />
-    <img alt="MIO" src="docs/assets/mio-logo-light.svg" height="56" />
+    <img alt="MIO" src="docs/assets/mio-logo-light.svg" height="76" />
   </picture>
 </p>
 

@@ -65,6 +65,18 @@ MIO is implemented end-to-end in pure **Rust** (10 workspace crates, an exported
 - **Native C ABI (`mio-cabi` + [`include/mio.h`](include/mio.h))**
   - Exports the full client surface via `mio_client_cabi.dll` so C, C++, TypeScript, Zig, Go, or any FFI-capable agent runtime can embed MIO directly.
 
+### Background & Occluded Window Control
+
+When a virtual seat is bound to a target (`window_id` or `cdp_url`), agents can **click and type directly into background windows** without bringing them to the foreground, moving your mouse, or interrupting whatever app you are using:
+
+| Target Window State | Clicking | Typing | Mechanism |
+| :--- | :--- | :--- | :--- |
+| **Unfocused (visible)** | **Supported** (Tiers 1, 2, 3) | **Supported** (Tiers 1, 2, 3) | Bound windows receive targeted [`PostMessageW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew) mouse/key/char events, [UIA](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-uiautomationoverview) patterns, or direct [CDP `Input`](https://chromedevtools.github.io/devtools-protocol/tot/Input/) commands with zero focus stealing. |
+| **Occluded (covered behind another window)** | **Supported** (Tiers 1, 2, 3) | **Supported** (Tiers 1, 2, 3) | Child controls are resolved inside the bound `root` HWND via [`ChildWindowFromPointEx`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-childwindowfrompointex) rather than global z-order hit-testing ([`WindowFromPoint`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint)), so covering windows do not intercept input. |
+| **Minimized to taskbar** | **CDP / UIA [`Invoke`](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-iinvokeprovider) only** | **CDP / UIA [`ValuePattern`](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-ivalueprovider) only** | Windows moves minimized windows off-screen (`-32000, -32000`), so coordinate-based clicks and window capture require keeping the window non-minimized (behind other windows is fine). |
+
+> **Practical Notes:** Bind seats to a `window_id` or `cdp_url` for occluded background delivery (unbound [`InjectSyntheticPointerInput`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-injectsyntheticpointerinput) follows global screen z-order). For unfocused Chromium/Electron pages whose JS relies strictly on `onKeyDown`, bind via `cdp_url` (Tier 1) for full keyboard fidelity. Apps that explicitly check [`GetForegroundWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getforegroundwindow) inside their own handler and drop inactive messages require isolated workspaces (future scope).
+
 ---
 
 ## Architecture

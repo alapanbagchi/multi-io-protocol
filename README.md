@@ -20,11 +20,9 @@
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0" /></a>
 </p>
 
+https://github.com/user-attachments/assets/255828bf-285e-4228-9a56-11e17d3f4bbc
+
 <p align="center">
-  <video src="docs/assets/mio-demo.mp4" controls autoplay loop muted playsinline width="880">
-    <a href="docs/assets/mio-demo.mp4">Watch MIO 4-seat simultaneous demo (1080p 60 FPS MP4)</a>
-  </video>
-  <br />
   <sub>
     <strong>4 independent virtual seats running simultaneously on Windows 11</strong> (2x Aim Trainer + 2x Notepad, zero focus stealing, live DirectComposition cursors &amp; teleport trails)
   </sub>
